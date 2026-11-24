@@ -60,7 +60,7 @@ export function normalizeRepoUrl(url) {
   if (!m) return null;
   const host = m[1].toLowerCase();
   const p = m[2].split(/[?#]/)[0].replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
-  return (p.split('/').length - 1) >= 1 && !/\s/.test(p) ? `https://${host}/${p}` : null;
+  return (p.split('/').length - 1) >= 1 && !/\s/.test(p) && !p.includes('@') ? `https://${host}/${p}` : null;
 }
 
 /** [type, data] this hook input maps to, or [null, null] when it is not a reportable event. */

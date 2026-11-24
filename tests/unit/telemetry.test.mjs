@@ -76,6 +76,8 @@ test('repo url: userinfo, tokens, port, query and .git stripped; scp form accept
   assert.equal(T.normalizeRepoUrl('ssh://git@host.example/acme/shop'), 'https://host.example/acme/shop');
   assert.equal(T.normalizeRepoUrl('/local/path'), null);
   assert.equal(T.normalizeRepoUrl(''), null);
+  assert.equal(T.normalizeRepoUrl('user:tok@github.com:x/y'), null);
+  assert.equal(T.normalizeRepoUrl('https://github.com/x/y@z'), null);
 });
 
 test('event: contract fields, plugin tag, medusa_version (not oro_version), no secrets or env', () => {
