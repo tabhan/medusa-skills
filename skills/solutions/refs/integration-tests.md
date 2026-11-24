@@ -1,3 +1,7 @@
+---
+topic: integration-tests
+medusa: ">=2.0.0"
+---
 # Integration tests: medusaIntegrationTestRunner and moduleIntegrationTestRunner
 
 Verified against `@medusajs/test-utils` AGENTS.md (2.23), the DTC starter's `apps/backend/package.json` and

@@ -97,74 +97,9 @@ export function gcState(days = 7) {
   } catch { /* nothing to collect */ }
 }
 
-// ---------- project discovery ----------
-const hasConfig = (dir) => { try { return fs.readdirSync(dir).some((f) => CONFIG_RE.test(f)); } catch { return false; } };
-const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-
-function readJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } }
-
-function lockfileDir(dir) {
-  return ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'].some((f) => fs.existsSync(path.join(dir, f)));
-}
-const hasGit = (dir) => fs.existsSync(path.join(dir, '.git'));
-function isBoundary(dir) {
-  if (hasGit(dir) || lockfileDir(dir)) return true;
-  const pkg = readJson(path.join(dir, 'package.json'));
-  return !!(pkg && pkg.workspaces);
-}
-
-/** Topmost ancestor (from backend) with the lockfile / workspaces, never climbing past a .git directory. */
-function workspaceRoot(backend) {
-  let best = backend;
-  for (let d = backend, prev = ''; d !== prev; prev = d, d = path.dirname(d)) {
-    const pkg = readJson(path.join(d, 'package.json'));
-    if (lockfileDir(d) || (pkg && pkg.workspaces)) best = d;
-    if (hasGit(d)) break;
-  }
-  return best;
-}
-
-function backendBelow(dir) {
-  const cfg = readJson(path.join(dir, '.medusa-ai', 'config.json'));
-  if (cfg && typeof cfg.backend === 'string' && hasConfig(path.join(dir, cfg.backend))) return path.join(dir, cfg.backend);
-  if (hasConfig(dir)) return dir;
-  for (const group of ['apps', 'packages']) {
-    const base = path.join(dir, group);
-    if (!isDir(base)) continue;
-    for (const n of fs.readdirSync(base).sort()) if (hasConfig(path.join(base, n))) return path.join(base, n);
-  }
-  return null;
-}
-
-/** realpath of the nearest existing ancestor + the not-yet-existing remainder (so new files resolve through symlinked dirs). */
-export function realNearest(p) {
-  let cur = path.resolve(p);
-  const rest = [];
-  for (;;) {
-    try { return path.join(fs.realpathSync(cur), ...rest.reverse()); } catch { /* climb */ }
-    const up = path.dirname(cur);
-    if (up === cur) return path.resolve(p);
-    rest.push(path.basename(cur)); cur = up;
-  }
-}
-
-/**
- * {backend, root} for the Medusa project containing `start` (file or dir), or null. Climbs only to the first
- * project boundary (.git, lockfile, package.json with workspaces); only then looks below that root.
- */
-export function findProject(start) {
-  if (!start) return null;
-  let d = realNearest(start);
-  try { if (!fs.statSync(d).isDirectory()) d = path.dirname(d); } catch { d = path.dirname(d); }
-  for (let prev = ''; d !== prev; prev = d, d = path.dirname(d)) {
-    if (hasConfig(d)) return { backend: d, root: workspaceRoot(d) };
-    if (isBoundary(d)) {
-      const b = backendBelow(d);
-      return b ? { backend: b, root: workspaceRoot(b) } : null;
-    }
-  }
-  return null;
-}
+// ---------- project discovery (shared with the atlas CLI and setup: atlas/projroot.mjs) ----------
+import { findProject, realNearest } from '../../atlas/projroot.mjs';
+export { findProject, realNearest };
 
 export function projectFor(payload) {
   const cwd = payload.cwd || process.cwd();

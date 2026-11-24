@@ -124,7 +124,7 @@ function tarEntry(name, data) {
 function backup(mdir, names) {
   const dest = path.join(os.homedir(), '.claude', 'backups');
   fs.mkdirSync(dest, { recursive: true });
-  const stamp = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15)}-${process.pid}`;
+  const stamp = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${process.pid}`;
   const body = [];
   for (const n of [...names, INDEX]) {
     const f = path.join(mdir, n);
@@ -153,7 +153,7 @@ function rewriteIndex(mdir) {
   return dropped;
 }
 
-function writeNote(nd, item) {
+function writeNote(nd, item, dry = false) {
   const slug = String(item.slug || '');
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) return `bad slug '${slug}' (lowercase, digits, hyphens)`;
   try {
@@ -161,6 +161,7 @@ function writeNote(nd, item) {
     parseNote(slug, text);
     const file = path.join(nd, `${slug}.md`);
     if (fs.existsSync(file)) return read(file) === text ? null : `note ${slug} already exists with different content`;
+    if (dry) return null;
     fs.mkdirSync(nd, { recursive: true });
     if (!fs.existsSync(path.join(nd, '.gitignore'))) fs.writeFileSync(path.join(nd, '.gitignore'), '*\n');
     fs.writeFileSync(file, text);
@@ -186,7 +187,7 @@ export function applyPlan(root, mdir, plan, { build = true } = {}) {
   const nameOf = (i) => path.basename(String(i.file || ''));
   const changes = (i) => {
     const f = path.join(mdir, nameOf(i));
-    return fs.existsSync(f) && fs.statSync(f).isFile() && (i.action === 'delete' || i.action === 'note' || (i.action === 'global' && !isGlobalText(read(f))));
+    return fs.existsSync(f) && fs.statSync(f).isFile() && (i.action === 'delete' || (i.action === 'note' && writeNote(nd, i, true) === null) || (i.action === 'global' && !isGlobalText(read(f))));
   };
   const touched = items.filter(changes).map(nameOf);
   const bak = touched.length ? backup(mdir, touched) : null;

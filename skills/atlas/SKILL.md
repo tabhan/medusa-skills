@@ -82,6 +82,8 @@ medusa-atlas srcloc @medusajs/core-flows/dist/product/workflows/create-products.
 Then pick the mechanism with the solutions skill and the official `medusa-dev:building-with-medusa` skill; API facts
 that atlas does not hold (zod rules, query operators, config options) come from `node_modules/@medusajs/<pkg>/AGENTS.md`
 or the `medusa-docs` MCP server.
+- Plan gate: the read-only `aaxis-medusa:architect-gate` agent re-runs the atlas queries a plan cites and rejects an
+  uncited or inappropriate extension-point choice; run it on a design/plan before building.
 - Project notes: when a hit is followed by `    note: <slug> - <title>`, read that note before editing the code it
   covers. Never save project knowledge to Claude's auto-memory (a hook denies it); write
   `.medusa-ai/notes/<slug>.md` (no secrets), or run `/aaxis-medusa:notes-migrate` when the session start says

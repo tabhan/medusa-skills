@@ -97,6 +97,7 @@ export function parseNote(slug, text, { rangeCheck = true } = {}) {
   const { meta, body } = splitFrontmatter(text);
   const title = typeof meta.title === 'string' ? meta.title : '';
   if (!title) throw new NoteError('missing title');
+  if (!meta.kind) throw new NoteError(`missing kind (use ${KINDS.join('|')})`);
   if (!KINDS.includes(meta.kind)) throw new NoteError(`unknown kind '${meta.kind}' (use ${KINDS.join('|')})`);
   if (!SURFACES.includes(meta.surface)) throw new NoteError(`surface must be ${SURFACES.join('|')}`);
   let raw = meta.anchors || [];

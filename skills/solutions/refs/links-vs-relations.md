@@ -1,3 +1,7 @@
+---
+topic: links-vs-relations
+medusa: ">=2.0.0"
+---
 # Links vs in-module relations
 
 Verified against Medusa 2.23 (`@medusajs/link-modules`, `@medusajs/query`, `@medusajs/utils` `defineLink`) and

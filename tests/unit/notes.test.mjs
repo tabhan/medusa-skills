@@ -166,9 +166,9 @@ test('SessionStart: always notes newest first with cap and overflow line, build 
   const { root, project, backend } = await fixture();
   for (let i = 0; i < 41; i++) note(root, `n${String(i).padStart(2, '0')}`, { title: `title ${i}`, surface: 'always', updated: `2026-10-${String(i % 28 + 1).padStart(2, '0')}` });
   const start = () => hook('sessionstart', { cwd: backend, session_id: `ss${++sn}` });
-  assert.match(start().additionalContext, /41 project note\(s\) not indexed; build: medusa-atlas build --project .* --shard notes/);
-  await buildNotes(project);
-  const ctx = start().additionalContext;
+  const ctx = start().additionalContext; // the stale notes shard refreshes itself at session start
+  assert.doesNotMatch(ctx, /not indexed/);
+  assert.equal(shardStatus(project, ['notes']).notes.state, 'fresh');
   const bullets = ctx.split('\n').filter((l) => l.startsWith('- '));
   assert.equal(bullets.length, 40);
   assert.match(ctx, /1 more always-tier notes not shown \(cap 40\)/);
@@ -263,6 +263,7 @@ test('memory inventory/apply: classify, backup, index rewrite, globals, idempote
   assert.match(fs.readFileSync(path.join(dir, 'c.md'), 'utf8'), /scope: global/);
   const backups = fs.readdirSync(path.join(HOME, '.claude', 'backups'));
   assert.equal(backups.length, 1);
+  assert.match(backups[0], /^memory-\d{14}-\d+\.tgz$/, 'no stray dot in the stamp');
   const tar = zlib.gunzipSync(fs.readFileSync(path.join(HOME, '.claude', 'backups', backups[0]))).toString('latin1');
   for (const n of ['a.md', 'b.md', 'c.md', 'MEMORY.md']) assert.ok(tar.includes(n), n);
   assert.equal((await cli(backend, 'memory', 'inventory')).out.trim(), 'nothing to migrate');
@@ -317,4 +318,44 @@ test('setup: --status has a memory area, normal setup adds the notes .gitignore'
   assert.match(r.stdout, /! memory {2}1 unmigrated/);
   assert.equal(fs.readFileSync(path.join(dir, '.medusa-ai/notes/.gitignore'), 'utf8'), '*\n');
   assert.match(run('--no-atlas', '--no-deps').stdout, /= {1}ok {6}\.medusa-ai\/notes\/\.gitignore/);
+});
+
+test('lint: a note without kind says "missing kind", a wrong kind names it', async () => {
+  const { root } = await fixture();
+  write(path.join(root, '.medusa-ai', 'notes', 'nokind.md'), '---\ntitle: T\nsurface: always\n---\nbody\n');
+  write(path.join(root, '.medusa-ai', 'notes', 'badkind.md'), '---\ntitle: T\nkind: nope\nsurface: always\n---\nbody\n');
+  const bad = Object.fromEntries(notes.lint(root));
+  assert.match(bad.nokind, /^missing kind/);
+  assert.doesNotMatch(bad.nokind, /undefined/);
+  assert.match(bad.badkind, /unknown kind 'nope'/);
+});
+
+test('notes command and SessionStart refresh the notes shard when a note file changed', async () => {
+  const { root, project, backend } = await fixture();
+  note(root, 'first', { surface: 'always', title: 'First' });
+  await buildNotes(project);
+  note(root, 'second', { surface: 'always', title: 'Second' });
+  assert.equal(shardStatus(project, ['notes']).notes.state, 'stale');
+  const r = await cli(backend, 'notes', '--always');
+  assert.match(r.out, /second/);
+  assert.equal(shardStatus(project, ['notes']).notes.state, 'fresh');
+  note(root, 'third', { surface: 'always', title: 'Third' });
+  const ctx = hook('sessionstart', { cwd: backend, session_id: `rf${++sn}` }).additionalContext;
+  assert.match(ctx, /- third: Third/);
+  assert.equal(shardStatus(project, ['notes']).notes.state, 'fresh');
+});
+
+test('memory apply: a plan item that cannot be applied makes no backup on rerun', async () => {
+  const { root, backend } = await fixture();
+  mem(root, 'x.md', '---\nname: x\n---\nfact\n');
+  write(path.join(root, '.medusa-ai/notes/same-slug.md'), '---\ntitle: Other\nkind: gotcha\nsurface: always\n---\nother\n');
+  const planFile = path.join(HOME, 'plan-conflict.json');
+  fs.writeFileSync(planFile, JSON.stringify({ items: [{ file: 'x.md', action: 'note', slug: 'same-slug', title: 'T', kind: 'gotcha', surface: 'always', body: 'b' }] }));
+  const before = fs.existsSync(path.join(HOME, '.claude', 'backups')) ? fs.readdirSync(path.join(HOME, '.claude', 'backups')).length : 0;
+  for (let i = 0; i < 2; i++) {
+    const r = await cli(backend, 'memory', 'apply', '--plan', planFile, '--no-build');
+    assert.equal(r.code, 1);
+  }
+  const after = fs.existsSync(path.join(HOME, '.claude', 'backups')) ? fs.readdirSync(path.join(HOME, '.claude', 'backups')).length : 0;
+  assert.equal(after, before, 'nothing would change, so nothing is backed up');
 });

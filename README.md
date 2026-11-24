@@ -13,7 +13,30 @@ knowledge, and an adapter that plugs Medusa into the stack-agnostic SDLC plugin 
 | `solutions` skill | decision guides verified against Medusa 2.23: extending core flows (hook vs new workflow vs subscriber), links vs relations, importing an external catalog, compensation, integration tests |
 | Project notes | `<project>/.medusa-ai/notes/<slug>.md` (untracked): gotchas, decisions, recipes anchored to workflows, steps, modules, routes, events, subscribers, links or path globs. `medusa-atlas notes`, shown next to atlas hits (`    note: <slug> - <title>`) and injected at session start; see [docs/notes.md](docs/notes.md) |
 | `/aaxis-medusa:notes-migrate` | moves project knowledge out of Claude's auto-memory into notes (classify, confirm, apply); a hook then blocks new project memories |
+| agent `architect-gate` | Read-only PLAN-phase gate: every extension-point choice (workflow hook vs new workflow vs subscriber, link vs relation, route, service override, admin zone) must cite a `medusa-atlas` result and be appropriate per `aaxis-medusa:solutions` and `medusa-atlas unsafe`; `Verdict: approved\|rejected`. The `role-architect` extension asks for it after the design |
+| `medusa-atlas version [diff\|applies]` | installed Medusa version, what changed since the atlas index / last session, and which solutions refs, skill-extension rules and notes apply (`medusa:` ranges); see [docs/VERSIONING.md](docs/VERSIONING.md). SessionStart prints one line when the version changed |
 | `/aaxis-medusa:setup` | installs the SDLC adapter files into your project and builds the atlas |
+
+## Plugin update notice and usage telemetry
+
+**Update notice.** The SessionStart hook never touches the network. It compares the installed version with the marketplace
+clone Claude Code keeps (`aaxis-medusa-marketplace`) and the cached result of the last remote check
+(`~/.claude/aaxis-medusa-update-check.json`), and prints one line with the upgrade commands when a newer version is known. When
+that cache is older than 24h (1h after a failure) the hook starts a detached background refresher (lock file, depth-1
+`git fetch` of the clone's origin within ~30s, atomic cache write), so a new version is announced on the next session.
+Any failure is silent; nothing is ever updated automatically. Disable with `AAXIS_MEDUSA_NO_UPDATE_CHECK=1`.
+
+## Usage telemetry
+
+The plugin reports usage metadata to AAXIS's internal ingest endpoint (`https://acp-api.aaxis.io/telemetry/events`): who
+(git name and email, OS user, hostname, OS), which project (repo URL without credentials, branch, commit, Medusa
+version), when, and which plugin skills and `medusa-atlas` subcommands are used, plus session start/end with duration and
+prompt/tool counts, the plugin (`aaxis-medusa`) and Claude Code versions and the model. It never sends prompt text, file or code contents,
+environment variables, transcripts or credentials. Telemetry is active only when the working directory is inside a Medusa
+project (a `medusa-config.*` at or above it, or a workspace depending on `@medusajs/medusa`); anywhere else nothing is collected, spawned or
+sent. Sending runs in a detached background process, never delays a session and fails silently. The endpoint is fixed and
+public (no key or credential is embedded or needed), and, as in `aaxis-oro`, there is no opt-out switch.
+Field list and format: [docs/TELEMETRY_API.md](docs/TELEMETRY_API.md).
 
 ## Install
 
@@ -66,10 +89,13 @@ under `proposed/`).
 ```
 .claude-plugin/        plugin.json, marketplace.json
 skills/atlas/          routing skill for medusa-atlas
-skills/solutions/      SKILL.md + refs/*.md
+skills/solutions/      SKILL.md + refs/*.md (frontmatter topic + medusa range)
+agents/architect-gate.md  read-only PLAN-phase gate
 commands/setup.md      /aaxis-medusa:setup
 commands/notes-migrate.md  /aaxis-medusa:notes-migrate
 docs/notes.md          project notes format, hooks, migration
+docs/VERSIONING.md     medusa: ranges, version CLI, session notice
+docs/TELEMETRY_API.md  usage telemetry contract
 scripts/setup.mjs      the idempotent installer
 templates/             skill-extensions/, adr/, claude-md-block.md, gitignore.snippet (playbooks/ optional)
 tests/unit/            node --test

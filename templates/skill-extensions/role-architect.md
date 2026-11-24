@@ -13,6 +13,8 @@ Medusa v2 project rules for the design. Installed by `/aaxis-medusa:setup`.
   edits `node_modules/@medusajs`, overrides a core route path, or mutates through module services from a route is rejected.
 - Name the Medusa version facts you relied on (hook input shape, event name) from the installed package, not from docs for
   another version.
+- After the design is written and before the plan, run the `aaxis-medusa:architect-gate` agent on it (read-only; it re-runs
+  each cited `medusa-atlas` query and `medusa-atlas unsafe`). `Verdict: rejected` blocks the plan until the design is fixed.
 - Admin UI changes name the injection zone (`medusa-atlas zone <fragment>`) or the route they add.
 - Governing ADRs for this stack, once accepted under `docs/adrs/`: `*-medusa-extension-strategy.md`,
   `*-workflows-for-business-logic.md`, `*-medusa-test-harness.md`. List them in *System constraints*; a design that

@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import { AtlasError, EXIT, PLUGIN_ROOT, findProject, requireProject, posix } from './common.mjs';
 import { readManifest } from './store.mjs';
-import { build } from './build.mjs';
+import { build, refreshNotes } from './build.mjs';
 import { shardStatus, indexState } from './index.mjs';
 import { search, searchShard, show, resolveShardName } from './search.mjs';
 import * as reg from './extractors/index.mjs';
@@ -26,11 +26,12 @@ medusa-atlas <shard> <term> [--limit N] [--json]  ${Object.keys(reg.ALIASES).joi
 medusa-atlas show <shard> <id> [--json]
 medusa-atlas notes [term] [--always|--anchored|--lint] [--all] [--limit N] [--json]   project notes (.medusa-ai/notes)
 medusa-atlas memory inventory|apply [--plan FILE|-] [--json] [--no-build]   auto-memory -> notes
+medusa-atlas version [diff|applies] [--json]       installed Medusa version; diff vs index/last session; which guidance applies (docs/VERSIONING.md)
 medusa-atlas srcloc <dist-file>:<line>[:<col>] | --reverse <pkg>/<src/x.ts>:<line> | --stdin
 common: --project DIR (start directory for project discovery)
 `;
 
-const BOOL = new Set(['all', 'json', 'help', 'reverse', 'stdin', 'always', 'anchored', 'lint', 'no-build']);
+const BOOL = new Set(['all', 'json', 'help', 'reverse', 'stdin', 'always', 'anchored', 'lint', 'no-build', 'verbose']);
 
 export function parseArgs(argv) {
   const flags = {};
@@ -116,13 +117,14 @@ function emitHits(res, flags, io, what, project) {
 }
 
 /** notes: 0 when something is listed, 1 when nothing matches. */
-function cmdNotes(project, term, flags, io) {
+async function cmdNotes(project, term, flags, io) {
   if (flags.lint) {
     const bad = notes.lint(project.root);
     for (const [slug, reason] of bad) io.stdout.write(`${slug}: ${reason}\n`);
     io.stdout.write(bad.length ? `${bad.length} note(s) fail validation\n` : 'all notes valid\n');
     return bad.length ? 1 : 0;
   }
+  if (await refreshNotes(project)) io.stderr.write('notes shard refreshed (a note file changed)\n');
   const stale = shardStatus(project, ['notes']).notes;
   if (stale.state !== 'fresh') io.stderr.write(`! notes shard ${stale.state}${stale.reasons.length ? ` (${stale.reasons.join(', ')})` : ''} — run medusa-atlas build --shard notes\n`);
   const all = notes.load(project.outDir);
@@ -175,6 +177,11 @@ export async function main(argv, ioIn) {
     const { flags, pos } = parseArgs(argv);
     const cmd = pos[0];
     if (!cmd || flags.help || cmd === 'help') { io.stdout.write(HELP); return cmd || flags.help ? EXIT.OK : 2; }
+    if (cmd === 'version') {
+      const mod = await import('./cli-version.mjs');
+      const rest = argv.slice(argv.indexOf('version') + 1);
+      return Number(await mod.run(rest, io, flags.project ? path.resolve(io.cwd, flags.project) : io.cwd));
+    }
     if (cmd === 'srcloc') return await cmdSrcloc(argv.slice(argv.indexOf('srcloc') + 1), io);
 
     const start = flags.project ? path.resolve(io.cwd, flags.project) : io.cwd;
@@ -183,7 +190,7 @@ export async function main(argv, ioIn) {
 
     if (cmd === 'build') return await cmdBuild(project, flags, io);
     if (cmd === 'status') return cmdStatus(project, flags, io);
-    if (cmd === 'notes') return cmdNotes(project, pos.slice(1).join(' '), flags, io);
+    if (cmd === 'notes') return await cmdNotes(project, pos.slice(1).join(' '), flags, io);
     if (cmd === 'memory') return await cmdMemory(project, pos[1], flags, io);
 
     if (cmd === 'show') {

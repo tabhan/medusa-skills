@@ -242,3 +242,30 @@ test('build: ctx contract (root, backend, rel, resolvePkg, parsed, shard, resolv
   assert.ok(lines.some((l) => l.includes('careful')));
   assert.equal(store.readManifest(project.outDir).medusa_version, '9.9.9');
 });
+
+test('project root: never climbs past .git or to a stray ancestor lockfile; no cwd fallback', async () => {
+  const { findProject: shared } = await import('../../atlas/projroot.mjs');
+  const { findProject: viaHooks } = await import('../../hooks/lib/common.mjs');
+  const home = tmpdir();
+  write(path.join(home, 'package.json'), '{"name":"stray"}'); // stray lock + package.json above the project
+  write(path.join(home, 'package-lock.json'), '{}');
+  const proj = path.join(home, 'jobs', 'shop');
+  write(path.join(proj, '.git', 'HEAD'), 'ref: x');
+  write(path.join(proj, 'package.json'), '{"name":"shop"}');
+  write(path.join(proj, 'medusa-config.ts'), '');
+  for (const f of [findProject, shared, viaHooks]) assert.equal(f(path.join(proj, 'src')).root, proj);
+  // no .git at all: a stray ancestor lockfile that does not declare the project as a workspace member is not its root
+  const bare = path.join(home, 'bare');
+  write(path.join(bare, 'medusa-config.ts'), '');
+  assert.equal(findProject(bare).root, bare);
+  // workspace member declared by the ancestor: that ancestor is the root, same answer in atlas and hooks
+  const { root, backend } = makeProject();
+  assert.equal(findProject(backend).root, root);
+  assert.equal(viaHooks(backend).root, root);
+  // not a Medusa project: null everywhere, no cwd fallback
+  const other = tmpdir(); write(path.join(other, 'package.json'), '{}');
+  for (const f of [findProject, shared, viaHooks]) assert.equal(f(other), null);
+  // a workspace depending on @medusajs/medusa counts as a project
+  const dep = tmpdir(); write(path.join(dep, 'package.json'), '{"dependencies":{"@medusajs/medusa":"2.0.0"}}');
+  assert.equal(shared(dep).backend, dep);
+});

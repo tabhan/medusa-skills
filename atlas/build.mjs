@@ -113,3 +113,18 @@ export async function build(project, opts = {}) {
   }
   return { built, errors, targets, ms: Date.now() - t0 };
 }
+
+/**
+ * Rebuild the notes shard when a note file changed since it was built (or it was never built while the rest of the index
+ * exists). Notes need no TypeScript and are cheap; used by `medusa-atlas notes` and SessionStart so a note written or
+ * edited by hand is visible at once. Never throws. Returns true when the shard was rebuilt.
+ */
+export async function refreshNotes(project) {
+  try {
+    if (!readManifest(project.outDir) || !fs.existsSync(path.join(project.root, '.medusa-ai', 'notes'))) return false;
+    const st = shardStatus(project, ['notes']).notes;
+    if (st.state === 'fresh' || !(st.reasons.includes('notes') || st.reasons.includes('not built'))) return false;
+    const res = await build(project, { shards: ['notes'] });
+    return !res.errors.notes;
+  } catch { return false; }
+}

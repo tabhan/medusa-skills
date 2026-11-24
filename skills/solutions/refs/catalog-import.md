@@ -1,3 +1,7 @@
+---
+topic: catalog-import
+medusa: ">=2.0.0"
+---
 # Importing an external catalog (products, categories, variants, prices, images)
 
 Verified against Medusa 2.23: `@medusajs/core-flows` (`createProductsWorkflow`, `createProductCategoriesWorkflow`,

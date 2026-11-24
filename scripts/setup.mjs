@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { unmigrated, memoryDirs } from '../atlas/memory.mjs'
 import { noteFiles } from '../atlas/notes.mjs'
+import { findProject } from '../atlas/projroot.mjs'
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TEMPLATES = path.join(PLUGIN_ROOT, 'templates')
@@ -50,59 +51,10 @@ function parseArgs(argv) {
 
 // --- project detection (same rules as the atlas: design.md section 4) -------------------------
 
-const hasMedusaConfig = (dir) => ['medusa-config.ts', 'medusa-config.js', 'medusa-config.mjs', 'medusa-config.cjs'].some((f) => exists(path.join(dir, f)))
 
-function findBackend(start) {
-  // nearest ancestor containing medusa-config.*
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    if (hasMedusaConfig(dir)) return dir
-    if (path.dirname(dir) === dir) break
-  }
-  // workspace root: apps/* and packages/*
-  for (const group of ['apps', 'packages']) {
-    const g = path.join(start, group)
-    if (!exists(g)) continue
-    for (const name of fs.readdirSync(g).sort()) {
-      const d = path.join(g, name)
-      if (fs.statSync(d).isDirectory() && hasMedusaConfig(d)) return d
-    }
-  }
-  return null
-}
-
-function findWorkspaceRoot(backend, start) {
-  // the directory holding .git, else the nearest ancestor of the backend with a workspaces package.json, else start
-  for (let dir = backend; ; dir = path.dirname(dir)) {
-    if (exists(path.join(dir, '.git'))) return dir
-    if (path.dirname(dir) === dir) break
-  }
-  for (let dir = backend; ; dir = path.dirname(dir)) {
-    const pj = path.join(dir, 'package.json')
-    if (exists(pj)) {
-      try { if (JSON.parse(read(pj)).workspaces) return dir } catch { /* ignore */ }
-    }
-    if (path.dirname(dir) === dir) break
-  }
-  return hasMedusaConfig(start) ? start : path.resolve(start)
-}
-
+// one implementation shared with the atlas CLI and the hooks: atlas/projroot.mjs
 function resolveProject(projectArg) {
-  const start = path.resolve(projectArg)
-  let backend = null
-  // optional override: <root>/.medusa-ai/config.json {"backend":"apps/backend"}
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    const cfg = path.join(dir, '.medusa-ai', 'config.json')
-    if (exists(cfg)) {
-      try {
-        const b = JSON.parse(read(cfg)).backend
-        if (b && hasMedusaConfig(path.join(dir, b))) { backend = path.join(dir, b); break }
-      } catch { /* ignore */ }
-    }
-    if (path.dirname(dir) === dir) break
-  }
-  backend ??= findBackend(start)
-  if (!backend) return null
-  return { backend, root: findWorkspaceRoot(backend, start) }
+  return findProject(path.resolve(projectArg))
 }
 
 // --- actions ------------------------------------------------------------------------------------

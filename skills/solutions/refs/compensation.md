@@ -1,3 +1,7 @@
+---
+topic: compensation
+medusa: ">=2.0.0"
+---
 # Steps, compensation and workflow-constructor limits
 
 Verified against `@medusajs/workflows-sdk` AGENTS.md (2.23) and

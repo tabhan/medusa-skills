@@ -22,6 +22,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { findProject as findProjectRoot, findConfig } from './projroot.mjs';
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXIT = { OK: 0, BUILD_ERRORS: 1, STALE: 1, MISSING: 2, ENV: 3, LOCKED: 4, NO_HITS: 5 };
@@ -40,67 +41,19 @@ export const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex
 export const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 export const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-export function findConfig(dir) {
-  for (const n of ['medusa-config.ts', 'medusa-config.js', 'medusa-config.mjs', 'medusa-config.cjs']) {
-    const p = path.join(dir, n);
-    if (isFile(p)) return p;
-  }
-  return null;
-}
+export { findConfig };
 
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
 }
 
-function subdirBackends(dir) {
-  const found = [];
-  for (const group of ['apps', 'packages']) {
-    let names = [];
-    try { names = fs.readdirSync(path.join(dir, group)).sort(); } catch { continue; }
-    for (const n of names) {
-      const d = path.join(dir, group, n);
-      if (isDir(d) && findConfig(d)) found.push(d);
-    }
-  }
-  return found;
-}
-
-const LOCKS = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'];
-
-function workspaceRootOf(backend) {
-  // highest ancestor (inclusive) carrying a lock file or a package.json with "workspaces"; else the backend itself
-  let best = null;
-  for (let d = backend; ; d = path.dirname(d)) {
-    const pj = readJson(path.join(d, 'package.json'));
-    if (LOCKS.some((l) => isFile(path.join(d, l))) || (pj && pj.workspaces)) best = d;
-    if (path.dirname(d) === d) break;
-  }
-  return best || backend;
-}
-
 /**
- * Locate the Medusa project from a directory (or a file inside it).
+ * Locate the Medusa project from a directory (or a file inside it); see atlas/projroot.mjs (shared with hooks and setup).
  * Returns {root, backend, outDir} or null. `root` = workspace root (index + lock file live there).
- * Order per directory while walking up: .medusa-ai/config.json {"backend"}, medusa-config.* in the dir, apps/*|packages/* children.
  */
 export function findProject(start) {
-  let d = path.resolve(start || process.cwd());
-  try { if (isFile(d)) d = path.dirname(d); } catch { /* keep */ }
-  for (; ; d = path.dirname(d)) {
-    let backend = null;
-    const cfg = readJson(path.join(d, '.medusa-ai', 'config.json'));
-    if (cfg && typeof cfg.backend === 'string') {
-      const b = path.resolve(d, cfg.backend);
-      if (findConfig(b)) backend = b;
-    }
-    if (!backend && findConfig(d)) backend = d;
-    if (!backend) backend = subdirBackends(d)[0] || null;
-    if (backend) {
-      const root = workspaceRootOf(backend);
-      return { root, backend, outDir: path.join(root, '.medusa-ai', 'atlas') };
-    }
-    if (path.dirname(d) === d) return null;
-  }
+  const p = findProjectRoot(start || process.cwd());
+  return p ? { root: p.root, backend: p.backend, outDir: path.join(p.root, '.medusa-ai', 'atlas') } : null;
 }
 
 export function requireProject(start) {

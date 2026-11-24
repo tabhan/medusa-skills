@@ -35,6 +35,11 @@ Each reference has the same sections: When, Decision, Recipe, Gotchas, Atlas que
    with `/index.html.md` appended.
 4. Memory last. Hook names, workflow ids, input shapes and flags change between versions.
 
+## Plan gate
+
+Before a plan is executed, the `aaxis-medusa:architect-gate` agent checks that every extension-point choice cites a
+`medusa-atlas` result or one of these references and is the right mechanism (`Verdict: approved|rejected`).
+
 ## Rules that apply everywhere
 
 - Business logic lives in workflows. A route validates (zod via `defineMiddlewares`), runs a workflow and returns.

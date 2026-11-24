@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as c from './lib/common.mjs';
 
 function readJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } }
@@ -50,6 +51,7 @@ export async function notesLines(project) {
   const out = [];
   const root = project.root;
   const files = notes.noteFiles(root);
+  try { const b = await import(pathToFileURL(path.join(c.PLUGIN_ROOT, 'atlas', 'build.mjs')).href); await b.refreshNotes({ root, backend: project.backend, outDir: c.atlasDir(root) }); } catch { /* stay quiet */ }
   const loaded = notes.load(c.atlasDir(root));
   if (files.length && !loaded.length) out.push(`${files.length} project note(s) not indexed; build: medusa-atlas build --project ${root} --shard notes`);
   if (loaded.length) {
@@ -65,4 +67,30 @@ export async function notesLines(project) {
   return out.length ? ['[notes]', ...out] : [];
 }
 
-if (c.isMain(import.meta.url)) await c.run(decide);
+/** Steps that run on startup|resume only (version change, plugin update notice); everything else runs for every source. */
+export const ONCE = ['./sessionstart_version.mjs', './sessionstart_update.mjs'];
+
+export function merge(outputs) {
+  const contexts = [], messages = [];
+  for (const o of outputs) {
+    const ctx = o && o.hookSpecificOutput && o.hookSpecificOutput.additionalContext;
+    if (ctx) contexts.push(ctx);
+    if (o && o.systemMessage) messages.push(o.systemMessage);
+  }
+  if (!contexts.length && !messages.length) return null;
+  const out = {};
+  if (contexts.length) out.hookSpecificOutput = { hookEventName: 'SessionStart', additionalContext: contexts.join('\n') };
+  if (messages.length) out.systemMessage = messages.join('\n');
+  return out;
+}
+
+/** One process for the project context, the version notice and the update notice; a failing step is skipped. */
+export async function dispatch(payload) {
+  const outputs = [];
+  const steps = [decide];
+  if (!payload.source || payload.source === 'startup' || payload.source === 'resume') steps.push(...ONCE.map((f) => async (p) => (await import(f)).decide(p)));
+  for (const step of steps) { try { outputs.push(await step(payload)); } catch { /* never block a session */ } }
+  return merge(outputs);
+}
+
+if (c.isMain(import.meta.url)) await c.run(dispatch);

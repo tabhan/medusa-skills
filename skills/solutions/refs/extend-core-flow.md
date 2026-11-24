@@ -1,3 +1,7 @@
+---
+topic: extend-core-flow
+medusa: ">=2.0.0"
+---
 # Extending a core flow: workflow hook vs new workflow vs subscriber
 
 Verified against Medusa 2.23 (`@medusajs/core-flows`, `@medusajs/workflows-sdk`, `@medusajs/framework` AGENTS.md) and
