@@ -1,0 +1,11 @@
+{
+  "name": "aaxis-medusa-marketplace",
+  "owner": { "name": "AAXIS" },
+  "plugins": [
+    {
+      "name": "aaxis-medusa",
+      "source": "./",
+      "description": "Medusa v2 atlas, hooks, solutions, SDLC adapter"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{ "name": "medusa-mini", "private": true, "workspaces": ["apps/*"] }

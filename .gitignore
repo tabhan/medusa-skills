@@ -1,0 +1,9 @@
+node_modules/
+.medusa-ai/
+*.log
+.DS_Store
+coverage/
+
+# test fixtures ship their own node_modules; generated caches inside fixtures stay ignored
+!tests/fixtures/**/node_modules/
+tests/fixtures/**/.medusa-ai/

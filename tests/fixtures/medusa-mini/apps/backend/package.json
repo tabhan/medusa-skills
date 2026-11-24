@@ -1,0 +1,1 @@
+{ "name": "backend", "version": "0.0.1", "dependencies": { "@medusajs/medusa": "2.23.0" } }
