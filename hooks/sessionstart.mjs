@@ -37,7 +37,32 @@ export async function decide(payload) {
     const w = missingDeps(project.root);
     if (w.length) { lines.push('Missing dependencies: ' + w.join('; ') + '.'); c.updateState(sid, (st) => { st.warned = true; }); }
   }
-  return c.context('SessionStart', lines.join('\n'));
+  const nl = await notesLines(project);
+  if (nl.length) lines.push(...nl);
+  return c.context('SessionStart', lines.join('\n'), nl.length ? 6000 : undefined);
+}
+
+/** Always-tier notes (newest first, capped), a build hint when notes exist but are not indexed, the migration prompt. */
+export async function notesLines(project) {
+  const lib = await c.notesLib();
+  if (!lib) return [];
+  const { notes, memory } = lib;
+  const out = [];
+  const root = project.root;
+  const files = notes.noteFiles(root);
+  const loaded = notes.load(c.atlasDir(root));
+  if (files.length && !loaded.length) out.push(`${files.length} project note(s) not indexed; build: medusa-atlas build --project ${root} --shard notes`);
+  if (loaded.length) {
+    const { shown, held } = notes.alwaysNotes(loaded, c.medusaVersion(root));
+    if (shown.length) {
+      out.push('Project notes (always-tier; body in .medusa-ai/notes/<slug>.md):');
+      out.push(...shown.map((n) => `- ${n.id}: ${n.title}${n.possibly_stale ? ' (possibly stale)' : ''}`));
+    }
+    if (held) out.push(`${held} more always-tier notes not shown (cap ${notes.ALWAYS_CAP}): run \`medusa-atlas notes --always\`; trim or anchor some.`);
+  }
+  const pending = memory.memoryDirs([root, project.backend]).reduce((a, d) => a + memory.unmigrated(d).length, 0);
+  if (pending) out.push(`${pending} project memories are not migrated: run /aaxis-medusa:notes-migrate`);
+  return out.length ? ['[notes]', ...out] : [];
 }
 
 if (c.isMain(import.meta.url)) await c.run(decide);

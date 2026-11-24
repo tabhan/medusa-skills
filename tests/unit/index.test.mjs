@@ -48,8 +48,10 @@ test('registry: ordered() respects DEPENDS, withDependents closes over reverse d
   const o = reg.ordered(ALL);
   for (const n of ALL) for (const d of reg.dependsOf(n)) assert.ok(o.indexOf(d) < o.indexOf(n), `${d} before ${n}`);
   assert.deepEqual(reg.ordered(['subscribers', 'workflows', 'events']), ['workflows', 'events', 'subscribers']);
-  assert.deepEqual(reg.withDependents(['workflows']).sort(), ['events', 'subscribers', 'unsafe', 'workflows']);
-  assert.deepEqual(reg.withDependents(['modules']).sort(), ['links', 'models', 'modules', 'services']);
+  assert.deepEqual(reg.withDependents(['workflows']).sort(), ['events', 'notes', 'subscribers', 'unsafe', 'workflows']);
+  assert.deepEqual(reg.withDependents(['modules']).sort(), ['links', 'models', 'modules', 'notes', 'services']);
+  assert.deepEqual(reg.withDependents(['notes']), ['notes'], 'nothing depends on notes');
+  assert.equal(reg.ALIASES.note, undefined, 'notes have their own command');
   assert.deepEqual(reg.parseShardList('hook,route,unsafe'), ['hooks', 'routes', 'unsafe']);
   assert.throws(() => reg.parseShardList('bogus'), /unknown shard/);
   assert.equal(reg.ALIASES.middleware, 'middlewares');
@@ -68,7 +70,7 @@ test('status: missing -> fresh -> only touched shards go stale', async () => {
   bump(path.join(backend, 'src/api/store/x/route.ts'));
   let st = shardStatus(project, ALL);
   const stale = Object.keys(st).filter((k) => st[k].state === 'stale').sort();
-  assert.deepEqual(stale, ['middlewares', 'routes', 'unsafe']);
+  assert.deepEqual(stale, ['middlewares', 'notes', 'routes', 'unsafe']);
   assert.deepEqual(st.routes.reasons, ['src']);
   assert.equal(st.workflows.state, 'fresh');
   assert.equal(st.jobs.state, 'fresh');
@@ -80,7 +82,7 @@ test('status: new file under src/workflows stales workflows/steps/hooks/events (
   write(path.join(backend, 'src/workflows/new.ts'), '// new');
   const st = shardStatus(project, ALL);
   const stale = Object.keys(st).filter((k) => st[k].state === 'stale').sort();
-  assert.deepEqual(stale, ['events', 'hooks', 'steps', 'subscribers', 'unsafe', 'workflows']);
+  assert.deepEqual(stale, ['events', 'hooks', 'notes', 'steps', 'subscribers', 'unsafe', 'workflows']);
   assert.equal(st.subscribers.reasons[0], 'shard events', 'propagated through DEPENDS');
   assert.equal(st.routes.state, 'fresh');
 });
@@ -96,13 +98,14 @@ test('status: models only react to src/modules/*/models, config to modules, jobs
   await stampShards(project, {}, ALL);
   bump(path.join(backend, 'medusa-config.ts'));
   st = shardStatus(project, ALL);
-  assert.deepEqual(Object.keys(st).filter((k) => st[k].state === 'stale').sort(), ['links', 'models', 'modules', 'services']);
+  assert.deepEqual(Object.keys(st).filter((k) => st[k].state === 'stale').sort(), ['links', 'models', 'modules', 'notes', 'services']);
   assert.deepEqual(st.modules.reasons, ['medusa-config']);
   await stampShards(project, {}, ALL);
   fs.writeFileSync(path.join(root, 'package-lock.json'), '{"lock":2}');
   st = shardStatus(project, ALL);
   assert.equal(st.jobs.state, 'fresh');
   assert.equal(st.zones.state, 'stale');
+  assert.equal(st.notes.state, 'stale', 'notes follow every shard they resolve anchors against');
   assert.deepEqual(st.zones.reasons, ['lockfile']);
   assert.equal(Object.values(st).filter((v) => v.state === 'stale').length, ALL.length - 1);
 });

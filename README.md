@@ -11,6 +11,8 @@ knowledge, and an adapter that plugs Medusa into the stack-agnostic SDLC plugin 
 | `medusa-atlas` CLI + `atlas` skill | `medusa-atlas hook product`, `event product.created`, `route "POST /admin/products"`, `zone ...`, `link ...`, `srcloc ...`: where each workflow, step, hook, event, route, link, zone lives in `node_modules/@medusajs/*` and in your `src/`, with file:line (original `.ts` line and a GitHub permalink for vendor code) |
 | Hooks | route Claude to the atlas and the official Medusa skills before it edits extension-point files; guard destructive database and migration commands |
 | `solutions` skill | decision guides verified against Medusa 2.23: extending core flows (hook vs new workflow vs subscriber), links vs relations, importing an external catalog, compensation, integration tests |
+| Project notes | `<project>/.medusa-ai/notes/<slug>.md` (untracked): gotchas, decisions, recipes anchored to workflows, steps, modules, routes, events, subscribers, links or path globs. `medusa-atlas notes`, shown next to atlas hits (`    note: <slug> - <title>`) and injected at session start; see [docs/notes.md](docs/notes.md) |
+| `/aaxis-medusa:notes-migrate` | moves project knowledge out of Claude's auto-memory into notes (classify, confirm, apply); a hook then blocks new project memories |
 | `/aaxis-medusa:setup` | installs the SDLC adapter files into your project and builds the atlas |
 
 ## Install
@@ -42,7 +44,7 @@ file it writes in `.medusa-ai/setup.json`; `--force` overwrites and keeps a `.ba
 
 | Installed file | Purpose |
 |---|---|
-| `.gitignore` entry `.medusa-ai/` | the atlas index and setup state stay out of git |
+| `.gitignore` entry `.medusa-ai/` | the atlas index, project notes and setup state stay out of git (`.medusa-ai/notes/` also gets its own `.gitignore`) |
 | `.claude/skill-extensions/role-architect.md` | designs name the extension mechanism per change and cite a `medusa-atlas` hit; workflow first |
 | `.claude/skill-extensions/role-dev.md` | Medusa rules (framework imports, `db:generate`, no service mutations from routes, zod validators in middlewares) and the project's real gate commands |
 | `.claude/skill-extensions/role-tester.md` | test commands: `test:integration:http`, `test:integration:modules`, `test:unit` from the backend app |
@@ -66,10 +68,14 @@ under `proposed/`).
 skills/atlas/          routing skill for medusa-atlas
 skills/solutions/      SKILL.md + refs/*.md
 commands/setup.md      /aaxis-medusa:setup
+commands/notes-migrate.md  /aaxis-medusa:notes-migrate
+docs/notes.md          project notes format, hooks, migration
 scripts/setup.mjs      the idempotent installer
 templates/             skill-extensions/, adr/, claude-md-block.md, gitignore.snippet (playbooks/ optional)
 tests/unit/            node --test
 ```
+
+`node scripts/setup.mjs --status` prints one line per area (`gitignore`, `atlas`, `notes`, `memory`) and exits 2 when something is left, e.g. unmigrated auto-memory.
 
 Tests: `node --test tests/unit` (no network).
 

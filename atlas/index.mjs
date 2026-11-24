@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sha1, findConfig, posix, resolveProject, PLUGIN_ROOT } from './common.mjs';
 import { readManifest, hasShard } from './store.mjs';
+import { fingerprint as notesFingerprint } from './notes.mjs';
 import * as reg from './extractors/index.mjs';
 
 const LOCK_FILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'];
-export const LABELS = { lock: 'lockfile', src: 'src', config: 'medusa-config', extractor: 'extractor code' };
+export const LABELS = { lock: 'lockfile', src: 'src', config: 'medusa-config', notes: 'notes', extractor: 'extractor code' };
 
 export function lockHash(root) {
   for (const n of LOCK_FILES) {
@@ -56,7 +57,8 @@ const extCache = new Map();
 /** Hash of the code that shapes a shard's records: its extractor (+ .json sibling), ts.mjs and srcmap.mjs. */
 export function extractorHash(name) {
   if (extCache.has(name)) return extCache.get(name);
-  const files = [reg.FILES[name], reg.FILES[name].replace(/\.mjs$/, '.json'), path.join(PLUGIN_ROOT, 'atlas', 'ts.mjs'), path.join(PLUGIN_ROOT, 'atlas', 'srcmap.mjs')];
+  const extra = name === 'notes' ? ['notes.mjs', 'semver.mjs'] : ['ts.mjs', 'srcmap.mjs'];
+  const files = [reg.FILES[name], reg.FILES[name].replace(/\.mjs$/, '.json'), ...extra.map((f) => path.join(PLUGIN_ROOT, 'atlas', f))];
   const h = files.map((f) => { try { return sha1(fs.readFileSync(f)); } catch { return '-'; } });
   const out = sha1(h.join(':'));
   extCache.set(name, out);
@@ -67,7 +69,7 @@ export const resetExtractorCache = () => extCache.clear();
 /** {shard: {lock, src, config, extractor}} (null = input not used by the shard) for the project as it is now. */
 export function currentStamps(project, names) {
   const memo = new Map();
-  let lock;
+  let lock, notesFp;
   const cfg = configStamp(project.backend);
   const out = {};
   for (const n of names) {
@@ -76,6 +78,7 @@ export function currentStamps(project, names) {
       lock: spec.lock ? (lock ??= lockHash(project.root)) : null,
       src: spec.src?.length ? srcStamp(project.backend, spec.src, memo) : null,
       config: spec.config ? cfg : null,
+      notes: spec.notes ? (notesFp ??= notesFingerprint(project.root) ?? 'none') : null,
       extractor: extractorHash(n),
     };
   }

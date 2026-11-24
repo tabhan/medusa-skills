@@ -3,5 +3,5 @@
   "version": "0.1.0",
   "description": "Medusa v2 atlas (extension-point index), guard hooks, solutions and ai-sdlc-c1 adapter",
   "skills": ["./skills/atlas", "./skills/solutions"],
-  "commands": ["./commands/setup.md"]
+  "commands": ["./commands/setup.md", "./commands/notes-migrate.md"]
 }

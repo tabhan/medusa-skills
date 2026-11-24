@@ -33,6 +33,7 @@ and docs for "does this exist in this project".
 | Unsure which category | `medusa-atlas search <term>` (all shards, ranked) |
 | Full record of one hit | `medusa-atlas show <shard> <id>` |
 | Where is this `dist/...js:line` (stack trace frame) in the original source? | `medusa-atlas srcloc <dist-file>:<line>` or pipe a stack trace to `medusa-atlas srcloc --stdin` |
+| Project knowledge that is not code (env facts, gotchas, decisions, recipes) | `medusa-atlas notes [term] [--always\|--anchored\|--lint] [--all]`; anchored notes also appear under atlas hits as `    note: <slug> - <title>` (read `.medusa-ai/notes/<slug>.md`). Format: `docs/notes.md` |
 | Is the index fresh? | `medusa-atlas status` (exit 0 ok, 1 stale, 2 missing) |
 
 Shard names have singular aliases (`hook`/`hooks`, `route`/`routes`, ...). Add `--limit N` to cap output and `--json`
@@ -81,3 +82,7 @@ medusa-atlas srcloc @medusajs/core-flows/dist/product/workflows/create-products.
 Then pick the mechanism with the solutions skill and the official `medusa-dev:building-with-medusa` skill; API facts
 that atlas does not hold (zod rules, query operators, config options) come from `node_modules/@medusajs/<pkg>/AGENTS.md`
 or the `medusa-docs` MCP server.
+- Project notes: when a hit is followed by `    note: <slug> - <title>`, read that note before editing the code it
+  covers. Never save project knowledge to Claude's auto-memory (a hook denies it); write
+  `.medusa-ai/notes/<slug>.md` (no secrets), or run `/aaxis-medusa:notes-migrate` when the session start says
+  memories are unmigrated. After adding notes run `medusa-atlas build --shard notes`.

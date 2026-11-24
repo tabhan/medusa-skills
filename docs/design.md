@@ -168,6 +168,13 @@ medusa-atlas srcloc --stdin                          rewrite every `…/dist/…
 `srcloc` works without an index (no build needed), accepts absolute paths or `@medusajs/<pkg>/dist/...`, prints one line: `dist/x.js:196 -> src/x.ts:214 (not on disk) https://github.com/...#L214`; exit 5 when no map/no mapping.
 Output line: `[shard] id  text  file:line` (oro format), for vendor hits `file:line` is replaced by `src/x.ts:L (dist/x.js:L) <gh>` — one line per hit. `--json` → JSONL of records. Search: case-insensitive; score exact id 100 > id prefix 60 > id substring 40 > text substring 20 > token-AND fuzzy 10; ties by origin project first. Exit codes: 0 hits, 5 no hits, 2 index missing, 3 environment (no TS / no project), 4 locked, 1 build errors. Hooks invoke `search.mjs` in-process (import), not via subprocess.
 
+### 5.7 Project notes shard (`notes`, ported from oro-skills atlas notes)
+- Source: `<root>/.medusa-ai/notes/<slug>.md` (untracked), frontmatter `title`, `kind` gotcha|decision|recipe, `surface` always|anchored, `anchors`, `updated`, `medusa` (semver range checked against `manifest.medusa_version`, i.e. the installed `@medusajs/medusa`). Full format: `docs/notes.md`; code: `atlas/notes.mjs`, `atlas/semver.mjs`, `atlas/extractors/notes.mjs`.
+- Anchor types map onto existing shards: workflow, step, hook, module, service, model, link, route, middleware, event, subscriber, job, zone (normalised id/alias match, case and `-`/`_` insensitive) plus `path:` globs resolved against the file tree. All-dead anchored notes are demoted to `always` and flagged `possibly stale`.
+- Registry: `INPUTS.notes = {notes:true}` (fingerprint of the notes dir, new `notes` stamp/label in `index.mjs`), `DEPENDS.notes` = every shard anchors resolve against (so a rebuilt shard never leaves a stale notes shard), `ORDER 200`, `NO_TS` (a notes-only build does not load TypeScript). `search` skips the shard (`SEARCH_EXCLUDED`); `medusa-atlas notes` is its own command.
+- Query integration: after each atlas hit, `    note: <slug> - <title>` for matching active anchored notes (each once, max 5 per output; `--json` adds `notes`).
+- Auto-memory: `atlas/memory.mjs` + `medusa-atlas memory inventory|apply --plan F` + `/aaxis-medusa:notes-migrate` move project memories out of `~/.claude/projects/<path with non-alphanumerics -> "-">/memory/` (backup tgz in `~/.claude/backups`, `MEMORY.md` index rewritten, `scope: global` marks cross-project preferences, idempotent).
+
 ## 6. Hooks (Node; every hook wraps `main()` in try/catch → exit 0 with no output on own error)
 
 `hooks/hooks.json`: same shape as oro (`node "${CLAUDE_PLUGIN_ROOT}/hooks/<x>.mjs"`, timeouts 10s; SessionStart matcher `startup|resume|compact|clear`; PreToolUse `Edit|Write|MultiEdit` → pretooluse_edit, `Bash` → pretooluse_bash; PostToolUse `Edit|Write|MultiEdit` → posttooluse_edit (records edits / model_changed only once the edit landed), `Bash` → posttooluse_bash; UserPromptSubmit; SubagentStart; Stop). No telemetry.
@@ -225,6 +232,11 @@ Advisory: `medusa db:migrate` while `model_changed` non-empty and no `db:generat
 - Command is a `medusa-atlas` search/subcommand (or `node …/atlas/cli.mjs`) with exit 0/5 → `queried=true`, push term.
 - `npm|pnpm|yarn (i|install|add|update|remove)`, `medusa db:generate` (new migration, new src) → "atlas may be stale: `medusa-atlas build`" (only if `status` says stale).
 - `medusa db:generate <m>` → clear `model_changed[m]`; `db:migrate` → `migrated=true`.
+
+### 6.8 notes hooks
+- sessionstart (same hook as 6.1): appends a `[notes]` block, context cap raised to 6 KB only when notes lines exist: always-tier notes newest first (`- slug: title`, cap 40 plus an overflow line), a build hint when notes exist but the shard is missing (never builds), and `N project memories are not migrated: run /aaxis-medusa:notes-migrate` while the project's auto-memory dir has non-global memories.
+- pretooluse_notes (`Read|Write|Edit|MultiEdit`): titles of anchored notes whose `path:` glob covers the touched file, once per file per session (`notes_files` in session state), max 5.
+- pretooluse_memory (`Write|Edit|MultiEdit`): writes into the project's auto-memory dir are denied (via `denyOrAdvise`, so `AAXIS_MEDUSA_ENFORCE=0` downgrades to advice) unless the content, or the existing file for edits, has `scope: global`; `MEMORY.md` may only link global memories. Memory dirs checked: workspace root, backend dir and cwd.
 
 ### 6.7 stop — review gate (P1; P0 = advisory only)
 If edits this session include extension files: block once (`decision: block`, guarded by `stop_hook_active`) when `model_changed` has entries without generate, else one-line reminder to run `npm run test:integration:http` / `tsc --noEmit` on touched backend. Never block twice.

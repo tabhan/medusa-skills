@@ -2,6 +2,7 @@
 // aaxis-medusa setup: idempotent installer invoked by commands/setup.md.
 //
 //   node scripts/setup.mjs [--project DIR] [--dry-run] [--force] [--no-atlas] [--no-deps]
+//   node scripts/setup.mjs --status [--json] [--project DIR]   one line per area (gitignore, atlas, notes, memory); exit 2 when something is left
 //
 // Installs into the consuming Medusa project: .gitignore entry, .claude/skill-extensions/*.md,
 // .claude/playbooks/**, ADR templates (as Proposed, under <paths.adrs>/proposed/), the managed
@@ -14,6 +15,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { unmigrated, memoryDirs } from '../atlas/memory.mjs'
+import { noteFiles } from '../atlas/notes.mjs'
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TEMPLATES = path.join(PLUGIN_ROOT, 'templates')
@@ -29,13 +32,15 @@ const read = (p) => fs.readFileSync(p, 'utf8')
 const exists = (p) => fs.existsSync(p)
 
 function parseArgs(argv) {
-  const o = { project: process.cwd(), dryRun: false, force: false, atlas: true, deps: true }
+  const o = { project: process.cwd(), dryRun: false, force: false, atlas: true, deps: true, status: false, json: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--dry-run') o.dryRun = true
     else if (a === '--force') o.force = true
     else if (a === '--no-atlas') o.atlas = false
     else if (a === '--no-deps') o.deps = false
+    else if (a === '--status') o.status = true
+    else if (a === '--json') o.json = true
     else if (a === '--project') o.project = path.resolve(argv[++i] ?? '')
     else if (a.startsWith('--project=')) o.project = path.resolve(a.slice('--project='.length))
     else throw new Error(`unknown argument: ${a}`)
@@ -184,6 +189,13 @@ function installGitignore({ opts, root, report }) {
   report.add(cur === '' && !exists(file) ? '+' : '~', 'update  .gitignore (+ .medusa-ai/)', true)
 }
 
+function installNotesDir({ opts, root, report }) {
+  const file = path.join(root, '.medusa-ai', 'notes', '.gitignore')
+  if (exists(file)) { report.add('=', 'ok      .medusa-ai/notes/.gitignore'); return }
+  writeFile(opts, file, '*\n')
+  report.add('+', 'create  .medusa-ai/notes/.gitignore (project notes stay untracked)', true)
+}
+
 function readAdrDir(root) {
   // CLAUDE.md [ai-sdlc] paths.adrs wins over the default (outside or inside our block).
   const f = path.join(root, 'CLAUDE.md')
@@ -296,6 +308,23 @@ function buildAtlas({ opts, root }) {
   return `! atlas   build exited ${r.status}${hint}: ${tail}. Retry later: medusa-atlas build`
 }
 
+// --- status --------------------------------------------------------------------------------------
+
+/** [[area, value, ok]]: what is left to do for this project (read-only). */
+export function statusRows({ root, backend }) {
+  const rows = []
+  const gi = exists(path.join(root, '.gitignore')) && read(path.join(root, '.gitignore')).split(/\r?\n/).some((l) => ['.medusa-ai', '.medusa-ai/', '/.medusa-ai', '/.medusa-ai/'].includes(l.trim()))
+  rows.push(['gitignore', gi ? 'ok' : 'missing .medusa-ai/; run /aaxis-medusa:setup', gi])
+  const atlas = exists(path.join(root, '.medusa-ai', 'atlas', 'manifest.json'))
+  rows.push(['atlas', atlas ? 'ok' : 'not built; run: medusa-atlas build', atlas])
+  const n = noteFiles(root).length
+  const shard = exists(path.join(root, '.medusa-ai', 'atlas', 'notes.jsonl'))
+  rows.push(['notes', n === 0 ? 'ok (none)' : shard ? `ok (${n})` : `${n} not indexed; run: medusa-atlas build --shard notes`, n === 0 || shard])
+  const pending = memoryDirs([root, backend]).reduce((a, d) => a + unmigrated(d).length, 0)
+  rows.push(['memory', pending ? `${pending} unmigrated; run /aaxis-medusa:notes-migrate` : 'ok', !pending])
+  return rows
+}
+
 // --- main ----------------------------------------------------------------------------------------
 
 export function run(argv) {
@@ -305,11 +334,17 @@ export function run(argv) {
     return { code: 1, out: `no Medusa project found from ${opts.project} (looked for medusa-config.* up the tree and in apps/*, packages/*)\n` }
   }
   const { root, backend } = found
+  if (opts.status) {
+    const rows = statusRows({ root, backend })
+    const text = opts.json ? JSON.stringify(Object.fromEntries(rows.map(([k, v, ok]) => [k, { value: v, ok }]))) + '\n' : rows.map(([k, v]) => `${k.padEnd(10)} ${v}`).join('\n') + '\n'
+    return { code: rows.every((r) => r[2]) ? 0 : 2, out: text }
+  }
   const report = new Report()
   const state = loadState(root)
   const head = [`aaxis-medusa setup${opts.dryRun ? ' (dry run, nothing written)' : ''}`, `  project root: ${root}`, `  backend:      ${path.relative(root, backend) || '.'}`]
 
   installGitignore({ opts, root, report })
+  installNotesDir({ opts, root, report })
 
   for (const f of listFiles(path.join(TEMPLATES, 'skill-extensions'))) {
     installManaged({ opts, root, state, report, rel: path.join('.claude', 'skill-extensions', f), content: read(path.join(TEMPLATES, 'skill-extensions', f)) })
@@ -327,6 +362,8 @@ export function run(argv) {
 
   const out = [...head, '', ...report.lines]
   out.push('', `${report.changed} change(s)${opts.dryRun ? ' planned' : ' made'}.`)
+  const mem = statusRows({ root, backend }).find((r) => r[0] === 'memory')
+  out.push('', `${mem[2] ? '=' : '!'} memory  ${mem[1]}`)
   if (opts.deps) out.push('', ...checkDeps({ root, backend }))
   if (opts.atlas) out.push('', buildAtlas({ opts, root }))
   out.push('', 'Review the Proposed ADRs, accept with git mv, and commit the installed files yourself; setup never runs git.')

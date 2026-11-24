@@ -16,17 +16,21 @@ import { build } from './build.mjs';
 import { shardStatus, indexState } from './index.mjs';
 import { search, searchShard, show, resolveShardName } from './search.mjs';
 import * as reg from './extractors/index.mjs';
+import * as notes from './notes.mjs';
+import * as memory from './memory.mjs';
 
 const HELP = `medusa-atlas build [--all] [--shard a,b] [--project DIR]
 medusa-atlas status [--json]                      exit 0 ok | 1 stale | 2 missing
 medusa-atlas search <term> [--shard s] [--limit N] [--json]
 medusa-atlas <shard> <term> [--limit N] [--json]  ${Object.keys(reg.ALIASES).join('|')}
 medusa-atlas show <shard> <id> [--json]
+medusa-atlas notes [term] [--always|--anchored|--lint] [--all] [--limit N] [--json]   project notes (.medusa-ai/notes)
+medusa-atlas memory inventory|apply [--plan FILE|-] [--json] [--no-build]   auto-memory -> notes
 medusa-atlas srcloc <dist-file>:<line>[:<col>] | --reverse <pkg>/<src/x.ts>:<line> | --stdin
 common: --project DIR (start directory for project discovery)
 `;
 
-const BOOL = new Set(['all', 'json', 'help', 'reverse', 'stdin']);
+const BOOL = new Set(['all', 'json', 'help', 'reverse', 'stdin', 'always', 'anchored', 'lint', 'no-build']);
 
 export function parseArgs(argv) {
   const flags = {};
@@ -93,14 +97,76 @@ async function cmdBuild(project, flags, io) {
   return EXIT.OK;
 }
 
-function emitHits(res, flags, io, what) {
+function emitHits(res, flags, io, what, project) {
   if (res.state === 'stale' && res.stale.length) io.stderr.write(`! stale: ${res.stale.join(',')} — run medusa-atlas build\n`);
   if (!res.hits.length) { io.stderr.write(`no hits for '${what}'\n`); return EXIT.NO_HITS; }
+  const attached = notes.attachNotes(res.hits, notes.load(project.outDir), readManifest(project.outDir)?.medusa_version);
   for (const h of res.hits) {
-    if (flags.json) { const { _score, ...rec } = h; io.stdout.write(JSON.stringify(rec) + '\n'); } else io.stdout.write(formatHit(h) + '\n');
+    const found = attached.get(`${h.shard}\0${h.id}`) || [];
+    if (flags.json) {
+      const { _score, ...rec } = h;
+      io.stdout.write(JSON.stringify(found.length ? { ...rec, notes: found.map((n) => ({ slug: n.id, title: n.title, file: n.file })) } : rec) + '\n');
+    } else {
+      io.stdout.write(formatHit(h) + '\n');
+      for (const n of found) io.stdout.write(`    note: ${n.id} - ${n.title}\n`);
+    }
   }
   if (res.total > res.hits.length && !flags.json) io.stdout.write(`... ${res.total - res.hits.length} more (use --limit)\n`);
   return EXIT.OK;
+}
+
+/** notes: 0 when something is listed, 1 when nothing matches. */
+function cmdNotes(project, term, flags, io) {
+  if (flags.lint) {
+    const bad = notes.lint(project.root);
+    for (const [slug, reason] of bad) io.stdout.write(`${slug}: ${reason}\n`);
+    io.stdout.write(bad.length ? `${bad.length} note(s) fail validation\n` : 'all notes valid\n');
+    return bad.length ? 1 : 0;
+  }
+  const stale = shardStatus(project, ['notes']).notes;
+  if (stale.state !== 'fresh') io.stderr.write(`! notes shard ${stale.state}${stale.reasons.length ? ` (${stale.reasons.join(', ')})` : ''} — run medusa-atlas build --shard notes\n`);
+  const all = notes.load(project.outDir);
+  const version = readManifest(project.outDir)?.medusa_version;
+  let found = term ? notes.searchNotes(all, term, version, !!flags.all) : notes.byRecency(flags.all ? all : notes.activeNotes(all, version));
+  if (flags.always) found = found.filter((n) => n.surface === 'always');
+  else if (flags.anchored) found = found.filter((n) => n.surface === 'anchored');
+  const limit = parseInt(flags.limit ?? '', 10) || (flags.always || !term ? notes.ALWAYS_CAP : 5);
+  if (flags.json) io.stdout.write(JSON.stringify({ query: term, total: found.length, notes: found.slice(0, limit) }) + '\n');
+  else {
+    for (const n of found.slice(0, limit)) io.stdout.write(notes.formatNote(n, version) + '\n');
+    if (found.length > limit) io.stdout.write(`... ${found.length - limit} more (use --limit)\n`);
+    if (flags.always && found.length > notes.ALWAYS_CAP) io.stdout.write(`warning: ${found.length} always notes exceed the cap of ${notes.ALWAYS_CAP}\n`);
+    if (!found.length) io.stdout.write(`no notes${term ? ` for '${term}'` : ''}\n`);
+  }
+  return found.length ? EXIT.OK : 1;
+}
+
+async function readPlan(file, io) {
+  if (file !== '-') return JSON.parse(fs.readFileSync(path.resolve(io.cwd, file), 'utf8'));
+  const chunks = [];
+  for await (const c of io.stdin) chunks.push(c);
+  return JSON.parse(Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8'));
+}
+
+async function cmdMemory(project, action, flags, io) {
+  const mdir = memory.memoryDirs([project.root])[0];
+  if (action === 'inventory') {
+    const rows = memory.inventory(mdir);
+    if (flags.json) io.stdout.write(JSON.stringify(rows) + '\n');
+    else if (!rows.length) io.stdout.write('nothing to migrate\n');
+    else io.stdout.write(memory.writeInventory(project.root, mdir, rows).join('\n') + '\n');
+    return EXIT.OK;
+  }
+  if (action === 'apply') {
+    if (!flags.plan) { io.stderr.write('usage: medusa-atlas memory apply --plan FILE|-\n'); return 2; }
+    let plan;
+    try { plan = await readPlan(flags.plan, io); } catch (e) { io.stderr.write(`medusa-atlas: cannot read plan: ${e.message}\n`); return 2; }
+    const { lines, code } = memory.applyPlan(project.root, mdir, plan, { build: !flags['no-build'] });
+    io.stdout.write(lines.join('\n') + '\n');
+    return code;
+  }
+  io.stderr.write('usage: medusa-atlas memory inventory|apply [--plan FILE|-]\n');
+  return 2;
 }
 
 export async function main(argv, ioIn) {
@@ -117,6 +183,8 @@ export async function main(argv, ioIn) {
 
     if (cmd === 'build') return await cmdBuild(project, flags, io);
     if (cmd === 'status') return cmdStatus(project, flags, io);
+    if (cmd === 'notes') return cmdNotes(project, pos.slice(1).join(' '), flags, io);
+    if (cmd === 'memory') return await cmdMemory(project, pos[1], flags, io);
 
     if (cmd === 'show') {
       const [, shard, ...idp] = pos;
@@ -144,7 +212,7 @@ export async function main(argv, ioIn) {
       const man = readManifest(project.outDir);
       if (!man?.shards?.[shard]) { io.stderr.write(`shard '${shard}' not built; run: medusa-atlas build --shard ${shard}\n`); return EXIT.MISSING; }
     }
-    return emitHits(search(project, { term, shard, limit }), flags, io, term);
+    return emitHits(search(project, { term, shard, limit }), flags, io, term, project);
   } catch (e) {
     if (e instanceof AtlasError) {
       io.stderr.write(`medusa-atlas: ${e.message}\n`);

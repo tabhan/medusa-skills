@@ -9,6 +9,7 @@
 //   lock:true            sha1 of package-lock.json | pnpm-lock.yaml | yarn.lock at the workspace root
 //   src:[{dir, ext?, includes?}]   files under <backend>/<dir> (mtime+size fingerprint); ext = suffix list, includes = path substring
 //   config:true          medusa-config.* mtime+size
+//   notes:true           fingerprint of <root>/.medusa-ai/notes/*.md
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,6 +34,7 @@ export const INPUTS = {
   jobs: { lock: false, src: [{ dir: 'src/jobs', ext: TS }] },
   zones: { lock: true, src: [{ dir: 'src/admin', ext: ['.ts', '.tsx'] }] },
   unsafe: { lock: true, src: [{ dir: 'src/api', ext: TS }, { dir: 'src/workflows', ext: TS }, { dir: 'src/links', ext: TS }] },
+  notes: { lock: false, notes: true }, // <root>/.medusa-ai/notes/*.md
 };
 
 export const ORDER = {
@@ -41,6 +43,7 @@ export const ORDER = {
   services: 30, models: 30, links: 30,
   subscribers: 40,
   unsafe: 90,
+  notes: 200,
 };
 
 export const DEPENDS = {
@@ -50,13 +53,19 @@ export const DEPENDS = {
   links: ['modules'],
   subscribers: ['events'],
   unsafe: ['workflows', 'routes'],
+  notes: ['workflows', 'steps', 'hooks', 'modules', 'services', 'models', 'links', 'routes', 'middlewares', 'events', 'subscribers', 'jobs', 'zones'],
 };
+
+/** Shards whose extractor never touches the TypeScript compiler (a build of only these does not need it). */
+export const NO_TS = new Set(['notes']);
+/** Shards `search` skips: they have their own command. */
+export const SEARCH_EXCLUDED = new Set(['notes']);
 
 export const NAME = Object.keys(INPUTS);
 export const FILES = Object.fromEntries(NAME.map((n) => [n, path.join(HERE, `${n}.mjs`)]));
 
 /** Singular CLI aliases -> shard name. */
-export const ALIASES = Object.fromEntries([...NAME.filter((n) => n !== 'unsafe').map((n) => [n.replace(/s$/, ''), n]), ['unsafe', 'unsafe']]);
+export const ALIASES = Object.fromEntries([...NAME.filter((n) => n !== 'unsafe' && n !== 'notes').map((n) => [n.replace(/s$/, ''), n]), ['unsafe', 'unsafe']]);
 
 export const isAvailable = (name) => fs.existsSync(FILES[name]);
 export const available = () => NAME.filter(isAvailable);

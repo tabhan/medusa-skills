@@ -24,9 +24,9 @@ async function loadResolveSrc(project) {
 }
 
 /** Build the extractor context (shape documented in common.mjs). */
-export async function makeContext(project, { ts, warn } = {}) {
-  ts = ts || loadTs(project);
-  const h = createHelpers(ts);
+export async function makeContext(project, { ts, warn, noTs } = {}) {
+  if (!ts && !noTs) ts = loadTs(project);
+  const h = ts ? createHelpers(ts) : null;
   const warnings = [];
   const shardCache = new Map();
   const medusa = resolvePkg(project.backend, '@medusajs/medusa');
@@ -77,12 +77,13 @@ export async function build(project, opts = {}) {
   targets = reg.ordered(targets);
   if (!targets.length) return { built: {}, errors: {}, targets, ms: Date.now() - t0 };
 
-  const ts = opts.ts || loadTs(project); // E_NO_TS before taking the lock
+  const noTs = targets.every((n) => reg.NO_TS.has(n));
+  const ts = opts.ts || (noTs ? null : loadTs(project)); // E_NO_TS before taking the lock
   const release = acquireLock(path.join(project.outDir, '.lock'));
   const built = {};
   const errors = {};
   try {
-    const ctx = await makeContext(project, { ts, warn: (m) => out.write(`! ${m}\n`) });
+    const ctx = await makeContext(project, { ts, noTs, warn: (m) => out.write(`! ${m}\n`) });
     const pre = currentStamps(project, targets); // snapshot before extraction: an edit mid-build stays stale
     const manifest = readManifest(project.outDir) || { schema: SCHEMA, shards: {} };
     manifest.medusa_version = ctx.medusaVersion;

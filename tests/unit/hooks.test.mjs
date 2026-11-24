@@ -56,7 +56,7 @@ test('hooks.json wires every event with plugin-root commands', () => {
   for (const ev of ['SessionStart', 'UserPromptSubmit', 'SubagentStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop']) assert.ok(j[ev], ev);
   assert.equal(j.SessionStart[0].matcher, 'startup|resume|compact|clear');
   assert.deepEqual(j.PostToolUse.map((e) => e.matcher), ['Edit|Write|MultiEdit', 'Bash']);
-  assert.deepEqual(j.PreToolUse.map((e) => e.matcher), ['Edit|Write|MultiEdit', 'Bash']);
+  assert.deepEqual(j.PreToolUse.map((e) => e.matcher), ['Edit|Write|MultiEdit', 'Bash', 'Write|Edit|MultiEdit', 'Read|Write|Edit|MultiEdit']);
   for (const e of Object.values(j).flat()) for (const h of e.hooks) {
     assert.match(h.command, /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/\w+\.mjs"$/);
     assert.ok(fs.existsSync(path.join(HOOKS, h.command.match(/hooks\/(\w+\.mjs)/)[1])));

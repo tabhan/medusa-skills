@@ -83,7 +83,7 @@ export function search(rootOrDir, { term, shard, limit = 20 } = {}) {
     const n = resolveShardName(shard);
     if (!n) return { state, stale, total: 0, hits: [] };
     shards = [n];
-  } else shards = reg.NAME;
+  } else shards = reg.NAME.filter((n) => !reg.SEARCH_EXCLUDED.has(n));
   const scored = [];
   for (const n of shards) {
     if (!hasShard(project.outDir, n)) continue;

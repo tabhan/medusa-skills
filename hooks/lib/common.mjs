@@ -27,7 +27,7 @@ export function clip(text, n = MAX_CONTEXT) {
 export const posix = (p) => p.split(path.sep).join('/');
 
 // ---------- output builders ----------
-export const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: clip(text) } });
+export const context = (event, text, max = MAX_CONTEXT) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: clip(text, max) } });
 export const decision = (verdict, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict, permissionDecisionReason: clip(reason, 1500) } });
 export const deny = (reason) => decision('deny', reason);
 export const ask = (reason) => decision('ask', reason);
@@ -170,6 +170,22 @@ export function projectFor(payload) {
   const cwd = payload.cwd || process.cwd();
   const fp = (payload.tool_input || {}).file_path;
   return (fp && findProject(path.resolve(cwd, fp))) || findProject(cwd);
+}
+
+// ---------- project notes (atlas/notes.mjs) ----------
+let notesMod;
+/** Lazily imported notes + memory modules; null when unavailable (hooks must stay quiet). */
+export async function notesLib() {
+  if (notesMod !== undefined) return notesMod;
+  try {
+    notesMod = { notes: await import(pathToFileURL(path.join(PLUGIN_ROOT, 'atlas', 'notes.mjs')).href), memory: await import(pathToFileURL(path.join(PLUGIN_ROOT, 'atlas', 'memory.mjs')).href) };
+  } catch { notesMod = null; }
+  return notesMod;
+}
+
+export const atlasDir = (root) => path.join(root, '.medusa-ai', 'atlas');
+export function medusaVersion(root) {
+  try { return JSON.parse(fs.readFileSync(path.join(atlasDir(root), 'manifest.json'), 'utf8')).medusa_version || null; } catch { return null; }
 }
 
 // ---------- atlas contract: search(root,{term,shard,limit}) -> {state,hits}; indexState(root) ----------
