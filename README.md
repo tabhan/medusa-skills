@@ -48,12 +48,17 @@ Dependencies (declared here, checked by `/aaxis-medusa:setup`, never vendored):
 - MCP server `medusa-docs`: `claude mcp add --transport http medusa-docs https://docs.medusajs.com/mcp`
 - plugin `ai-sdlc-c1` (only needed for the SDLC adapter).
 
-Then, from a local checkout:
+Install (registers the marketplace, installs the plugin, adds a `medusa-atlas` shim to `~/.local/bin`):
 
 ```
-claude plugin marketplace add /path/to/medusa-skills
-claude plugin install aaxis-medusa@aaxis-medusa-marketplace
+git clone git@github.com:tabhan/medusa-skills.git && cd medusa-skills && ./install.sh
 ```
+
+`./install.sh --with-deps` also installs the dependencies above (except `ai-sdlc-c1`); `--local` registers this checkout
+instead of the git remote; `./install.sh --uninstall [--plugin]` removes the shim (and the plugin); `--help` lists all.
+Manual fallback: `claude plugin marketplace add git@github.com:tabhan/medusa-skills.git && claude plugin install aaxis-medusa@aaxis-medusa-marketplace`.
+
+Update: run `./install.sh` again.
 
 Requirements: Node >= 22. The atlas parses TypeScript with the project's own `typescript` (hoisted workspace copy is
 found); if it is missing, `npm i -D typescript` in the workspace.
