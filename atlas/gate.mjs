@@ -21,6 +21,9 @@ export const RISK_PATH = new RegExp([
 // Risk constructs in added lines: overriding a module service (extending an existing service class, not the MedusaService factory)
 // or patching @medusajs.
 export const RISK_CONTENT = /^\+(?!\+\+).*(?:node_modules\/@medusajs|patch-package|@medusajs\/[\w./-]+["'`].*\bpatch|\bextends\s+(?!MedusaService\b)[\w.]*Service\b|\boverride\w*Service\b|\b\w+Service\.prototype\.)/m;
+// Medusa internals: an import/require/re-export of a build or source path of @medusajs/medusa. Public entry points
+// (`@medusajs/medusa`, `@medusajs/medusa/core-flows`, `@medusajs/framework/...`, `@medusajs/js-sdk`) are not matched.
+export const RISK_IMPORT = /^\+(?!\+\+).*(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]@medusajs\/medusa\/(?:dist|src|build|lib)(?:\/|["'`])/m;
 export const BASES = ['origin/develop', 'develop', 'origin/main', 'main', 'origin/master', 'master'];
 
 /** {small, reason}: at most SMALL_FILES files outside `.medusa-ai/`, none on a risk path, no risk construct in `addedText`. */
@@ -30,6 +33,7 @@ export function isSmallChange(paths, addedText = '') {
   const risky = files.find((p) => RISK_PATH.test(p));
   if (risky) return { small: false, reason: `risk path ${risky}` };
   if (RISK_CONTENT.test(addedText)) return { small: false, reason: 'adds a module service override or @medusajs patch' };
+  if (RISK_IMPORT.test(addedText)) return { small: false, reason: 'not SMALL: imports Medusa internals' };
   return { small: true, reason: `${files.length} file(s), no risk path` };
 }
 

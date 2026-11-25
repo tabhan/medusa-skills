@@ -18,7 +18,7 @@ commands.
 ## SMALL changes and replans
 - SMALL = at most 3 files outside `.medusa-ai/`, none on a risk path (`medusa-config.*`, `src/modules/*/models/**`,
   `**/migrations/**`, `src/workflows/**`, `src/api/**/middlewares*`, `src/links/**`, `package.json`, lockfiles, `.env*`),
-  and no added line that overrides a module service or patches `@medusajs`. `<cli> gate small [--files a,b]` decides.
+  and no added line that overrides a module service patches `@medusajs`, or imports `@medusajs/medusa/{dist,src,build,lib}` internals. `<cli> gate small [--files a,b]` decides.
   SMALL changes need no verdict: wherever a verdict is required (`<cli> gate check`), they pass without one.
 - Replan: the caller passes `<cli> gate diff --plan <plan>`. Judge only `changed` and `new` sections (plus a `removed`
   one a kept section relies on); `unchanged` keep their approval. "No approved sections recorded": gate all.
