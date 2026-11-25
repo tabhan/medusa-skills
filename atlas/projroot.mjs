@@ -114,3 +114,26 @@ export function findProject(start) {
   }
   return null;
 }
+
+// ---- index generations: `<base>/current` is a pointer file naming `gen/<id>`; no symlinks (WSL/Windows) ----
+export const GEN_DIR = 'gen';
+export const CURRENT = 'current';
+const GEN_REF = /^gen\/[\w.-]+$/;
+
+/** The generation dir `<base>/current` points to (read once per query), or `base` itself for a flat or unreadable pointer. */
+export function resolveGeneration(base) {
+  try {
+    const ref = fs.readFileSync(path.join(base, CURRENT), 'utf8').trim();
+    const dir = path.join(base, ref);
+    if (GEN_REF.test(ref) && isDir(dir)) return dir;
+  } catch { /* flat index */ }
+  return base;
+}
+
+/** The index base (lock, failure and kick files live there) of a base or a generation dir. */
+export function baseOf(dir) {
+  const d = path.resolve(dir);
+  const parent = path.dirname(d);
+  return path.basename(parent) === GEN_DIR ? path.dirname(parent) : d;
+}
+export const atlasBase = (root) => path.join(root, '.medusa-ai', 'atlas');

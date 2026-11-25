@@ -2,7 +2,7 @@
 // Format and policy: docs/VERSIONING.md. Ranges use atlas/semver.mjs (the same grammar as note `medusa:` ranges).
 import fs from 'node:fs';
 import path from 'node:path';
-import { PLUGIN_ROOT, resolvePkg } from './common.mjs';
+import { PLUGIN_ROOT, resolvePkg, resolveGeneration, atlasBase } from './common.mjs';
 import { parseRange, parseVersion, satisfies, RangeError_ } from './semver.mjs';
 
 export const DEFAULT_RANGE = '>=2.0.0';
@@ -200,7 +200,7 @@ export function writeMarker(root, version) {
 }
 
 export function indexVersion(root) {
-  return readJson(path.join(root, '.medusa-ai', 'atlas', 'manifest.json'))?.medusa_version || null;
+  return readJson(path.join(resolveGeneration(atlasBase(root)), 'manifest.json'))?.medusa_version || null;
 }
 
 export const GUIDANCE_ROOT = PLUGIN_ROOT;

@@ -9,11 +9,11 @@ knowledge, and an adapter that plugs Medusa into the stack-agnostic SDLC plugin 
 | Part | What it does |
 |---|---|
 | `medusa-atlas` CLI + `atlas` skill | `medusa-atlas hook product`, `event product.created`, `route "POST /admin/products"`, `zone ...`, `link ...`, `srcloc ...`: where each workflow, step, hook, event, route, link, zone lives in `node_modules/@medusajs/*` and in your `src/`, with file:line (original `.ts` line and a GitHub permalink for vendor code) |
-| Hooks | route Claude to the atlas and the official Medusa skills before it edits extension-point files; guard destructive database and migration commands |
+| Hooks | route Claude to the atlas and the official Medusa skills before it edits extension-point files; guard destructive database and migration commands; keep the atlas current: a stale-usable index never blocks edits and is rebuilt by one detached background reindex (Stop / SessionStart), while an unusable one (manifest missing or corrupt, schema mismatch, lockfile changed) denies extension edits until `medusa-atlas build`; see [docs/design.md](docs/design.md) 5.8 |
 | `solutions` skill | decision guides verified against Medusa 2.23: extending core flows (hook vs new workflow vs subscriber), links vs relations, importing an external catalog, compensation, integration tests |
 | Project notes | `<project>/.medusa-ai/notes/<slug>.md` (untracked): gotchas, decisions, recipes anchored to workflows, steps, modules, routes, events, subscribers, links or path globs. `medusa-atlas notes`, shown next to atlas hits (`    note: <slug> - <title>`) and injected at session start; see [docs/notes.md](docs/notes.md) |
 | `/aaxis-medusa:notes-migrate` | moves project knowledge out of Claude's auto-memory into notes (classify, confirm, apply); a hook then blocks new project memories |
-| agent `architect-gate` | Read-only PLAN-phase gate: every extension-point choice (workflow hook vs new workflow vs subscriber, link vs relation, route, service override, admin zone) must cite a `medusa-atlas` result and be appropriate per `aaxis-medusa:solutions` and `medusa-atlas unsafe`; `Verdict: approved\|rejected`. The `role-architect` extension asks for it after the design |
+| agent `architect-gate` | Read-only PLAN-phase gate (model opus): every extension-point choice (workflow hook vs new workflow vs subscriber, link vs relation, route, service override, admin zone) must cite a `medusa-atlas` result and be appropriate per `aaxis-medusa:solutions` and `medusa-atlas unsafe`; `Verdict: approved\|rejected`. SMALL changes (at most 3 files outside `.medusa-ai/`, no risk path) skip it; a replan re-gates only changed sections. CLI: `medusa-atlas gate small\|diff\|record\|check`. The `role-architect` extension asks for it after the design |
 | `medusa-atlas version [diff\|applies]` | installed Medusa version, what changed since the atlas index / last session, and which solutions refs, skill-extension rules and notes apply (`medusa:` ranges); see [docs/VERSIONING.md](docs/VERSIONING.md). SessionStart prints one line when the version changed |
 | `/aaxis-medusa:setup` | installs the SDLC adapter files into your project and builds the atlas |
 
@@ -90,7 +90,7 @@ under `proposed/`).
 .claude-plugin/        plugin.json, marketplace.json
 skills/atlas/          routing skill for medusa-atlas
 skills/solutions/      SKILL.md + refs/*.md (frontmatter topic + medusa range)
-agents/architect-gate.md  read-only PLAN-phase gate
+agents/architect-gate.md  read-only PLAN-phase gate (SMALL exemption, per-section re-gate)
 commands/setup.md      /aaxis-medusa:setup
 commands/notes-migrate.md  /aaxis-medusa:notes-migrate
 docs/notes.md          project notes format, hooks, migration

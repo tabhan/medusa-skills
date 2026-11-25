@@ -11,7 +11,7 @@ Goals
 - Plug Medusa into the stack-agnostic SDLC plugin `ai-sdlc-c1` via its extension layers (templates + `setup` command), never by forking it.
 - Ship `solutions` know-how not covered by official skills.
 
-Non-goals: copying official Medusa skills (no LICENSE — dependency only); forking ai-sdlc-c1; telemetry, notes, review/e2e/env features of aaxis-oro; auto-rebuilding the index.
+Non-goals: copying official Medusa skills (no LICENSE — dependency only); forking ai-sdlc-c1; the review and e2e/env features of aaxis-oro. (The index is kept current by a background reindex, see 5.8; telemetry and notes shipped later.)
 
 Dependencies (declared in README + checked by `setup`, never vendored):
 - marketplace `medusajs/medusa-agent-skills`: plugins `medusa-dev`, `ecommerce-storefront`.
@@ -29,9 +29,10 @@ medusa-skills/
   atlas/
     cli.mjs                    # arg parsing, subcommands, output formatting, exit codes
     common.mjs                 # project root discovery, paths, errors, ts loader, atomic write, lock
-    store.mjs                  # JSONL shard read/write, manifest.json
-    build.mjs                  # orchestrates extractors (ORDER/DEPENDS), stamps inputs, lock
-    index.mjs                  # staleness: per-shard input fingerprint vs manifest
+    store.mjs                  # JSONL shard read/write, manifest.json, rebuild-failure bookkeeping
+    build.mjs                  # orchestrates extractors (ORDER/DEPENDS), stamps inputs, lock; staged rebuild + generation flip
+    index.mjs                  # staleness (per-shard input fingerprint vs manifest) and index health
+    gate.mjs                   # architect-gate: SMALL exemption, per-section re-gate
     search.mjs                 # scoring/matching over shards
     ts.mjs                     # TS compiler-API helpers: parse file, unwrap (0,x.fn)(), const/exports maps, sourcemap line mapping
     extractors/
@@ -81,11 +82,11 @@ Hooks are picked up from `hooks/hooks.json` by convention.
 ## 5. Atlas
 
 ### 5.1 Store (ported from oro atlas store/index/build)
-- One JSONL shard per extractor: `.medusa-ai/atlas/<shard>.jsonl`, one record per line.
-- `manifest.json`: `{schema:1, built_at, medusa_version, shards:{<name>:{count, inputs_hash, built_at, ms}}}`.
-- Atomic writes: write `<file>.tmp.<pid>` → `fsync` → `rename`. Manifest written last.
-- Lock: `.medusa-ai/atlas/.lock` opened with `fs.openSync(p,'wx')` (O_EXCL); contains pid+time; stale lock (>10 min or dead pid) reclaimed; contention → exit 4.
-- Never auto-rebuild: search on a stale shard still answers, prints `! stale: <shards> — run medusa-atlas build` to stderr; missing → exit 2.
+- One JSONL shard per extractor, one record per line, in the index dir (flat `.medusa-ai/atlas/` or a generation, 5.8).
+- `manifest.json`: `{schema: SCHEMA_VERSION (1), built_at, medusa_version, shards:{<name>:{count, inputs_hash, built_at, ms}}}`; a manifest without `schema` counts as 1.
+- Atomic writes: `<file>.tmp.<pid>` → `fsync` → `rename`; manifest last.
+- Lock `<base>/.lock` (`fs.openSync(p,'wx')`, pid+time): stale (>10 min or dead pid) is reclaimed; contention → exit 4.
+- A stale shard still answers (`! stale: <shards>` on stderr); a missing index exits 2. Rebuilds: 5.8.
 
 ### 5.2 Staleness inputs (per shard, `INPUTS` in `extractors/index.mjs`)
 - `lock`: sha1 of `package-lock.json` (or `pnpm-lock.yaml`/`yarn.lock`) at workspace root — every vendor-derived shard.
@@ -156,8 +157,9 @@ Extractor contract: `export const NAME, ORDER?, DEPENDS?; export async function*
 
 ### 5.5 CLI spec — `medusa-atlas`
 ```
-medusa-atlas build [--all] [--shard a,b] [--project DIR]
-medusa-atlas status [--json]                        exit 0 ok | 1 stale | 2 missing
+medusa-atlas build [--all] [--shard a,b] [--background] [--project DIR]   --background: staged incremental rebuild (5.8)
+medusa-atlas status [--json]                        exit 0 ok | 1 stale | 2 missing; --json adds health {state, cause, reasons}
+medusa-atlas gate small|diff|record|check [--plan F] [--gate F] [--files a,b]   architect-gate helpers (7.2); no index needed
 medusa-atlas search <term> [--shard s] [--limit N] [--json]   all shards
 medusa-atlas <shard> <term> [--limit N] [--json]    workflow|step|hook|event|module|service|model|link|route|middleware|subscriber|job|zone|unsafe (singular aliases)
 medusa-atlas show <shard> <id> [--json]             full record
@@ -175,6 +177,23 @@ Output line: `[shard] id  text  file:line` (oro format), for vendor hits `file:l
 - Query integration: after each atlas hit, `    note: <slug> - <title>` for matching active anchored notes (each once, max 5 per output; `--json` adds `notes`).
 - Auto-memory: `atlas/memory.mjs` + `medusa-atlas memory inventory|apply --plan F` + `/aaxis-medusa:notes-migrate` move project memories out of `~/.claude/projects/<path with non-alphanumerics -> "-">/memory/` (backup tgz in `~/.claude/backups`, `MEMORY.md` index rewritten, `scope: global` marks cross-project preferences, idempotent).
 
+### 5.8 Index state machine, background rebuild, generations
+Health (`index.mjs#indexHealth`, never throws; hooks read it through `search.mjs`):
+
+| state | when | edits to extension files | hooks |
+|---|---|---|---|
+| fresh | every shard matches its inputs | allowed | silent |
+| stale-usable | src, config, notes or extractor fingerprint changed, or a shard is unbuilt or failed | allowed; one warning per session (`behind_warned`) | Stop and SessionStart start ONE detached reindex |
+| unusable | manifest missing or corrupt; `schema` ≠ `SCHEMA_VERSION`; lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`) fingerprint changed | denied (advisory under `AAXIS_MEDUSA_ENFORCE=0`) with the exact `medusa-atlas build` command | no reindex: needs a deliberate build |
+
+A corrupt manifest (bad JSON, non-object, `shards` not an object) is "unusable", never an exception; every hook still exits 0.
+
+Reindex (`hooks/lib/common.mjs#scheduleRebuild`, same detached/unref pattern as `sessionstart_update.mjs`; never from an edit or a query): spawn `medusa-atlas build --project <root> --background` at `os.setPriority` 19, unless a build holds `.lock`, a previous spawn is alive or under 60 s old (`.rebuild-kick.json`), the state is not stale-usable, or `AAXIS_MEDUSA_AUTO_REBUILD=0`. `AAXIS_MEDUSA_REBUILD_BIN` replaces the binary (tests). A subagent stop never spawns.
+
+Staged build (`build.mjs#buildStaged`): take the lock, copy the live generation to `gen/.staging-<pid>`, rebuild stale/missing shards there (the shard-dependency logic of `build` and `shardStatus` runs unchanged on the copy: a dependent is rebuilt with its dependency), publish it as `gen/<id>`, then flip the pointer file `<base>/current` (content `gen/<id>`; write temp + rename; no symlinks, for WSL/Windows). Failure of any shard removes the staging dir, keeps the live index and writes `.rebuild-failed.json` `{count, ts, reason}`; the next Stop/SessionStart retries and says so once; success clears it.
+
+Readers resolve `current` once per query (`findProject` / `atlasDir` return the generation dir), so each query sees one complete generation. The previous generation stays for in-flight readers; older ones are deleted. A flat index (no pointer) keeps working and migrates on the first staged rebuild; its files are removed at the following flip. An unreadable or dangling pointer falls back to the flat dir.
+
 ## 6. Hooks (Node; every hook wraps `main()` in try/catch → exit 0 with no output on own error)
 
 `hooks/hooks.json`: same shape as oro (`node "${CLAUDE_PLUGIN_ROOT}/hooks/<x>.mjs"`, timeouts 10s; SessionStart matcher `startup|resume|compact|clear`; PreToolUse `Edit|Write|MultiEdit` → pretooluse_edit, `Bash` → pretooluse_bash; PostToolUse `Edit|Write|MultiEdit` → posttooluse_edit (records edits / model_changed only once the edit landed), `Bash` → posttooluse_bash; UserPromptSubmit; SubagentStart; Stop). No telemetry.
@@ -187,7 +206,7 @@ The hooks are guardrails against accidents by a cooperative model, not a securit
 Known non-goals (not detected): commands built from variables or `eval` of computed strings, `bash -c "$(decode ...)"` / base64-decoded payloads, scripts that perform the write themselves (`node script.js`, `make`, package scripts), other shells over `ssh`, a human-approved `ask`, and anything done outside Claude's tool calls. The `AAXIS_MEDUSA_ENFORCE` switch and `.claude/settings*.json` are protected against the ordinary routes (Write/Edit with JSON-decoded content, redirects, `tee`, `sed -i`, `cp|mv|install`, env assignments), not against a determined model.
 
 ### 6.1 sessionstart
-additionalContext (≤1.5 KB): index state + exact build command; routing table: backend → `medusa-dev:building-with-medusa`, admin UI → `building-admin-dashboard-customizations`, storefront → `building-storefronts`/`ecommerce-storefront`, API facts → `medusa-docs` MCP, "what exists / which hook" → `medusa-atlas`, patterns → `aaxis-medusa:solutions`. Warn once if medusa-dev plugin or docs MCP not detected (read `~/.claude/settings.json` `enabledPlugins` + project `.mcp.json`; best effort).
+additionalContext (≤1.5 KB): index state (fresh / stale + "reindexing in the background" / unusable + exact build command; a stale-usable index triggers the 5.8 reindex); routing table: backend → `medusa-dev:building-with-medusa`, admin UI → `building-admin-dashboard-customizations`, storefront → `building-storefronts`/`ecommerce-storefront`, API facts → `medusa-docs` MCP, "what exists / which hook" → `medusa-atlas`, patterns → `aaxis-medusa:solutions`. Warn once if medusa-dev plugin or docs MCP not detected (read `~/.claude/settings.json` `enabledPlugins` + project `.mcp.json`; best effort).
 
 ### 6.2 userpromptsubmit (nudge scoring, port of oro)
 Score prompt keywords; ≥3 → inject "run `medusa-atlas search <term>` first / load skill X". Weights:
@@ -211,7 +230,11 @@ Excluded: `**/README.md`, `**/*.test.ts`, `**/__tests__/**`, `src/admin/i18n/**`
 Decision:
 1. Path under `node_modules/@medusajs/` → deny always ("never patch Medusa; use hooks/links/new workflow — see aaxis-medusa:solutions").
 2. `src/modules/*/migrations/*` existing file (Edit/MultiEdit, or Write over existing) → deny ("add a new migration via db:generate"). New file Write → allow with reminder that migrations should be generated.
-3. Extension file and session state `queried=false` → deny with reason: `Query the atlas first: medusa-atlas search <suggested term>` (term derived from path: `src/subscribers/x.ts` → event names in content; `src/workflows/hooks/*` → hook; `src/api/...` → route path). Advisory instead of deny if ENFORCE=0 or index missing (missing → context says build command, do not block a project that never built — P0 decision: block only when index exists).
+3. Extension file:
+   - index unusable (5.8) → deny with the build command;
+   - else `queried=false` → deny: `Query the atlas first: medusa-atlas search <suggested term>` (term from the path: `src/subscribers/x.ts` → event names in content; `src/workflows/hooks/*` → hook; `src/api/...` → route path);
+   - stale-usable → allowed, one `systemMessage` warning per session.
+   `AAXIS_MEDUSA_ENFORCE=0` turns the denies into advisory context.
 4. Allowed edits get additionalContext with up to 3 atlas hits for identifiers found in the new text (`createXWorkflow`, `.hooks.<name>`, event strings `"x.y"`, `Modules.X`, `defineLink` args, zone strings) plus path-specific reminders:
    - `src/modules/*/models/**` → record `model_changed[module]`; remind `db:generate <module>`.
    - `src/api/**` → "validate with zod via middlewares; call workflows, not services, for writes".
@@ -238,7 +261,8 @@ Advisory: `medusa db:migrate` while `model_changed` non-empty and no `db:generat
 - pretooluse_notes (`Read|Write|Edit|MultiEdit`): titles of anchored notes whose `path:` glob covers the touched file, once per file per session (`notes_files` in session state), max 5.
 - pretooluse_memory (`Write|Edit|MultiEdit`): writes into the project's auto-memory dir are denied (via `denyOrAdvise`, so `AAXIS_MEDUSA_ENFORCE=0` downgrades to advice) unless the content, or the existing file for edits, has `scope: global`; `MEMORY.md` may only link global memories. Memory dirs checked: workspace root, backend dir and cwd.
 
-### 6.7 stop — review gate (P1; P0 = advisory only)
+### 6.7 stop — review gate (P1; P0 = advisory only) and reindex
+First, for a stale-usable index, schedule the reindex (5.8; not for subagents) and relay a failed earlier rebuild as one `systemMessage` line. Then:
 If edits this session include extension files: block once (`decision: block`, guarded by `stop_hook_active`) when `model_changed` has entries without generate, else one-line reminder to run `npm run test:integration:http` / `tsc --noEmit` on touched backend. Never block twice.
 
 ## 7. Skills and command
@@ -262,6 +286,11 @@ Implementer must first read `ai-sdlc-c1/skills/*/SKILL.md` names and `playbooks/
 - playbook overrides (P1): only where ai-sdlc-c1 has a stack-specific file that must differ (e.g. test command / layering checklist) — identified by WP-D.
 - `adr/0001-medusa-extension-strategy.md`, `adr/0002-workflows-for-business-logic.md`.
 - `claude-md-block.md`: the `[ai-sdlc]` block (keys from the registry only).
+
+### 7.2 architect-gate (agents/architect-gate.md, `atlas/gate.mjs`)
+- Agent: `model: opus`, tools Read/Grep/Glob/Bash. The brief carries goal, plan, scope, output format and skills to read.
+- SMALL change = at most 3 files outside `.medusa-ai/`, none on a risk path, no risk construct in added lines; it needs no verdict (`gate check` passes it). Risk paths: `medusa-config.*`, `src/modules/*/models/**`, `**/migrations/**`, `src/workflows/**`, `src/api/**/middlewares*`, `src/links/**`, `package.json`, lockfiles, `.env*`. Risk constructs: a class extending an existing module service (not the `MedusaService` factory), `override…Service`, `node_modules/@medusajs` references, `patch-package`.
+- Replan: plan sections (headings) are hashed (whitespace-normalised); `gate record` stores them as `Approved-Section: <heading> = <hash12>` lines in an approved `architect-gate.md` (next to the plan, or `--gate F`); `gate diff` lists `changed`, `new`, `removed`, `unchanged`, and the agent re-gates only `changed` and `new`. Nothing recorded: gate all.
 
 ## 8. Test strategy
 - `node --test tests/unit` — no network, < 10 s.
@@ -297,4 +326,4 @@ In `/opt/projects/hites`, with the plugin installed from the local dir (`claude 
 ## 11. Risks
 - Hook payload shapes / plugin hook loading: cheap spike in WP-B's first step (echo hook) before building.
 - Source-map paths may point to `../src/...` not shipped in the package → fall back to dist line; verifier checks one hit.
-- Gate fatigue during the demo: block only when index exists and allow ENFORCE=0; one atlas query unlocks the whole session (oro semantics).
+- Gate fatigue: deny only for an unusable index (5.8) or an unqueried session; a stale-usable index never blocks; ENFORCE=0 downgrades denies; one atlas query unlocks the whole session (oro semantics).

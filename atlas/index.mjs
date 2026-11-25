@@ -1,9 +1,9 @@
-// Staleness: per-shard input fingerprints (lock / src / config / extractor code) compared against manifest.json.
-// Never auto-rebuilds. Cheap enough to run per query (one stat per src file, one lock-file hash).
+// Staleness: per-shard input fingerprints (lock / src / config / notes / extractor code) compared against manifest.json.
+// Cheap enough to run per query (one stat per src file, one lock-file hash). Rebuilds happen in build.mjs (buildStaged), never here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha1, findConfig, posix, resolveProject, PLUGIN_ROOT } from './common.mjs';
-import { readManifest, hasShard } from './store.mjs';
+import { readManifest, inspectManifest, hasShard } from './store.mjs';
 import { fingerprint as notesFingerprint } from './notes.mjs';
 import * as reg from './extractors/index.mjs';
 
@@ -116,14 +116,34 @@ export function shardStatus(project, names) {
   return res;
 }
 
-/** 'ok' | 'stale' | 'missing'. `root` may be a project object or any dir inside the project. Non-project -> 'missing'. */
+/**
+ * Index health, the hooks' state machine. Never throws.
+ *   fresh   every shard matches its inputs.
+ *   stale   usable: src, config, notes or extractor fingerprint changed (or a shard is unbuilt or failed); answers come from the old index.
+ *   unusable  manifest missing or corrupt (cause missing|corrupt), schema version mismatch (schema), or the lockfile fingerprint changed (lockfile).
+ * -> {state:'fresh'|'stale'|'unusable', cause?:'missing'|'corrupt'|'schema'|'lockfile', reasons:[labels], shards:[stale names]}
+ */
+export function indexHealth(root) {
+  try {
+    const project = resolveProject(root);
+    if (!project) return { state: 'unusable', cause: 'missing', reasons: ['not a Medusa project'], shards: [] };
+    const { status } = inspectManifest(project.outDir);
+    if (status !== 'ok') return { state: 'unusable', cause: status, reasons: [status === 'schema' ? 'index format' : status === 'corrupt' ? 'unreadable manifest' : 'no index'], shards: [] };
+    const st = shardStatus(project);
+    const stale = Object.entries(st).filter(([, v]) => v.state !== 'fresh');
+    if (!Object.keys(st).length) return { state: 'unusable', cause: 'missing', reasons: ['no shards'], shards: [] };
+    if (!stale.length) return { state: 'fresh', reasons: [], shards: [] };
+    const reasons = [...new Set(stale.flatMap(([, v]) => v.reasons))];
+    const shards = stale.map(([k]) => k);
+    return reasons.includes(LABELS.lock) ? { state: 'unusable', cause: 'lockfile', reasons, shards } : { state: 'stale', reasons, shards };
+  } catch { return { state: 'unusable', cause: 'corrupt', reasons: ['unreadable index'], shards: [] }; }
+}
+
+/** 'ok' | 'stale' | 'missing' (legacy view of indexHealth: a lockfile change is stale, other unusable causes are missing). */
 export function indexState(root) {
-  const project = resolveProject(root);
-  if (!project || !readManifest(project.outDir)) return 'missing';
-  const st = shardStatus(project);
-  const vals = Object.values(st);
-  if (!vals.length) return 'missing';
-  return vals.every((v) => v.state === 'fresh') ? 'ok' : 'stale';
+  const h = indexHealth(root);
+  if (h.state === 'fresh') return 'ok';
+  return h.state === 'stale' || h.cause === 'lockfile' ? 'stale' : 'missing';
 }
 
 /** Names of shards that are stale or missing (for the stderr hint); [] when everything is fresh. */

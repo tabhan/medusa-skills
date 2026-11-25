@@ -38,7 +38,8 @@ Each reference has the same sections: When, Decision, Recipe, Gotchas, Atlas que
 ## Plan gate
 
 Before a plan is executed, the `aaxis-medusa:architect-gate` agent checks that every extension-point choice cites a
-`medusa-atlas` result or one of these references and is the right mechanism (`Verdict: approved|rejected`).
+`medusa-atlas` result or one of these references and is the right mechanism (`Verdict: approved|rejected`). SMALL changes
+(`medusa-atlas gate small`) skip it.
 
 ## Rules that apply everywhere
 

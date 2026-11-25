@@ -5,12 +5,13 @@
 //     hits: records (copies) plus a non-persisted `shard` field (and `_score`); never throws for a missing index (hits=[]).
 //     shard: a shard name or singular alias; omitted = all built shards. limit default 20.
 //   indexState(rootOrDir) -> 'ok'|'stale'|'missing'
+//   indexHealth(rootOrDir) -> {state:'fresh'|'stale'|'unusable', cause?, reasons, shards} (hooks; see index.mjs)
 import { resolveProject } from './common.mjs';
 import { readShard, hasShard, readManifest, flatten } from './store.mjs';
-import { indexState, staleShards } from './index.mjs';
+import { indexState, indexHealth, staleShards } from './index.mjs';
 import * as reg from './extractors/index.mjs';
 
-export { indexState };
+export { indexState, indexHealth };
 
 const KEY_FIELDS = ['id', 'wf_id', 'export', 'hook', 'const', 'workflow_export', 'table', 'name'];
 

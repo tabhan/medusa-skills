@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -98,7 +99,7 @@ export function gcState(days = 7) {
 }
 
 // ---------- project discovery (shared with the atlas CLI and setup: atlas/projroot.mjs) ----------
-import { findProject, realNearest } from '../../atlas/projroot.mjs';
+import { findProject, realNearest, resolveGeneration, atlasBase } from '../../atlas/projroot.mjs';
 export { findProject, realNearest };
 
 export function projectFor(payload) {
@@ -118,7 +119,8 @@ export async function notesLib() {
   return notesMod;
 }
 
-export const atlasDir = (root) => path.join(root, '.medusa-ai', 'atlas');
+/** The index generation current right now (read once per caller). */
+export const atlasDir = (root) => resolveGeneration(atlasBase(root));
 export function medusaVersion(root) {
   try { return JSON.parse(fs.readFileSync(path.join(atlasDir(root), 'manifest.json'), 'utf8')).medusa_version || null; } catch { return null; }
 }
@@ -135,13 +137,26 @@ async function atlas() {
   return atlasMod;
 }
 
-/** 'ok' | 'stale' | 'missing'. Falls back to manifest presence when atlas/search.mjs is unavailable. */
+/** 'ok' | 'stale' | 'missing' (legacy view). Falls back to manifest presence when atlas/search.mjs is unavailable. */
 export async function indexState(root) {
   try {
     const m = await atlas();
     if (m && typeof m.indexState === 'function') return await m.indexState(root);
   } catch { /* fall through */ }
-  return fs.existsSync(path.join(root, '.medusa-ai', 'atlas', 'manifest.json')) ? 'ok' : 'missing';
+  return fs.existsSync(path.join(atlasDir(root), 'manifest.json')) ? 'ok' : 'missing';
+}
+
+const LEGACY = { ok: { state: 'fresh', reasons: [] }, stale: { state: 'stale', reasons: ['src'] }, missing: { state: 'unusable', cause: 'missing', reasons: ['no index'] } };
+/**
+ * {state:'fresh'|'stale'|'unusable', cause?, reasons} (see atlas/index.mjs indexHealth). Never throws.
+ * An atlas module without indexHealth (test stubs) is mapped from its indexState.
+ */
+export async function indexHealth(root) {
+  try {
+    const m = await atlas();
+    if (m && typeof m.indexHealth === 'function') return await m.indexHealth(root);
+  } catch { return { state: 'unusable', cause: 'corrupt', reasons: ['unreadable index'] }; }
+  return { ...LEGACY[await indexState(root)] || LEGACY.missing, shards: [] };
 }
 
 export async function atlasSearch(root, term, limit = 1) {
@@ -160,10 +175,59 @@ export function hitLine(h) {
   return `[${h.shard || h.kind || '?'}] ${h.id}  ${h.text || ''}  ${where}`.trim();
 }
 
-export function indexLine(root, state) {
-  if (state === 'ok') return 'atlas index: fresh.';
-  if (state === 'stale') return `atlas index: STALE (still answers). Rebuild: medusa-atlas build --project ${root}`;
-  return `atlas index: MISSING. Build it once: medusa-atlas build --project ${root}`;
+const CAUSE = { missing: 'MISSING', corrupt: 'CORRUPT (unreadable manifest)', schema: 'INCOMPATIBLE (schema version mismatch)', lockfile: 'UNUSABLE (lockfile changed)' };
+export const buildCommand = (root) => `medusa-atlas build --project ${root}`;
+
+/** One status line. `health` is an indexHealth result (or the legacy 'ok'|'stale'|'missing'); `note` is appended (rebuild outcome). */
+export function indexLine(root, health, note = '') {
+  const h = typeof health === 'string' ? LEGACY[health] || LEGACY.missing : health;
+  const tail = note ? ` ${note}` : '';
+  if (h.state === 'fresh') return 'atlas index: fresh.';
+  if (h.state === 'stale') return `atlas index: STALE (still answers; ${(h.reasons || []).join(', ') || 'behind src'}).${tail || ` Rebuild: ${buildCommand(root)}`}`;
+  return `atlas index: ${CAUSE[h.cause] || 'MISSING'}. Rebuild: ${buildCommand(root)}${tail}`;
+}
+
+// ---------- background reindex (Stop / SessionStart only: never from an edit or a query) ----------
+export const REBUILD_ENV = 'AAXIS_MEDUSA_AUTO_REBUILD'; // "0" turns the scheduled rebuild off (tests, CI)
+export const REBUILD_BIN_ENV = 'AAXIS_MEDUSA_REBUILD_BIN'; // test seam: replaces bin/medusa-atlas for the detached rebuild
+export const REBUILD_MIN_GAP = 60_000; // ms between two spawns even when the previous one already exited
+
+function spawnDetached(cmd) {
+  const child = spawn(process.execPath, cmd, { stdio: 'ignore', detached: true, windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+  try { if (child.pid) os.setPriority(child.pid, 19); } catch { /* best effort */ }
+  return child;
+}
+const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const readJson = (p) => { try { const v = JSON.parse(fs.readFileSync(p, 'utf8')); return v && typeof v === 'object' ? v : null; } catch { return null; } };
+
+/**
+ * For a stale-usable index: start at most ONE detached, low-priority `medusa-atlas build --background`. It is not started while a
+ * build holds the lock, a previous spawn is alive or under REBUILD_MIN_GAP old, or when the index is not stale-usable.
+ * Returns {outcome:'started'|'running'|'skipped'|'disabled', warning?}; warning names a failed earlier rebuild (old index kept, retried now).
+ */
+export async function scheduleRebuild(root, { spawn: spawnFn = spawnDetached, health } = {}) {
+  if (process.env[REBUILD_ENV] === '0') return { outcome: 'disabled' };
+  try {
+    const h = health || await indexHealth(root);
+    if (h.state !== 'stale') return { outcome: 'skipped' };
+    const base = atlasBase(root);
+    const fail = readJson(path.join(base, '.rebuild-failed.json'));
+    const warning = fail ? `last background atlas rebuild failed ${fail.count || 1} time(s) (${fail.reason || 'unknown'}); old index kept, retrying` : undefined;
+    const lock = readJson(path.join(base, '.lock'));
+    if (lock && pidAlive(lock.pid) && Date.now() - (lock.time || 0) < 10 * 60 * 1000) return { outcome: 'running', warning };
+    const markFile = path.join(base, '.rebuild-kick.json');
+    const prev = readJson(markFile) || {};
+    if (pidAlive(prev.pid) || Date.now() - (prev.ts || 0) < REBUILD_MIN_GAP) return { outcome: 'running', warning };
+    // claim the kick before spawning so two hooks racing here cannot both start one
+    fs.mkdirSync(base, { recursive: true });
+    try { fs.rmSync(markFile, { force: true }); fs.writeFileSync(markFile, JSON.stringify({ pid: 0, ts: Date.now() }), { flag: 'wx' }); } catch { return { outcome: 'running', warning }; }
+    const bin = process.env[REBUILD_BIN_ENV] || path.join(PLUGIN_ROOT, 'bin', 'medusa-atlas');
+    const child = spawnFn([bin, 'build', '--project', root, '--background']);
+    fs.writeFileSync(markFile, JSON.stringify({ pid: child.pid || 0, ts: Date.now() }));
+    return { outcome: 'started', warning };
+  } catch { return { outcome: 'skipped' }; }
 }
 
 // ---------- hook runner ----------

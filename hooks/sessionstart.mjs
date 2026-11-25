@@ -26,9 +26,12 @@ export async function decide(payload) {
   const project = c.findProject(payload.cwd || process.cwd());
   if (!project) return null;
   c.gcState();
-  const idx = await c.indexState(project.root);
+  const health = await c.indexHealth(project.root);
+  // stale-usable: one detached reindex (the Stop hook retries); unusable needs the exact command
+  const { outcome, warning } = health.state === 'stale' ? await c.scheduleRebuild(project.root, { health }) : {};
+  const note = ['started', 'running'].includes(outcome) ? `Reindexing in the background.${warning ? ' ' + warning + '.' : ''}` : warning ? `${warning}.` : '';
   const lines = [
-    '[aaxis-medusa] Medusa v2 project. ' + c.indexLine(project.root, idx),
+    '[aaxis-medusa] Medusa v2 project. ' + c.indexLine(project.root, health, note),
     'Routing: backend code -> skill medusa-dev:building-with-medusa; admin UI -> building-admin-dashboard-customizations; storefront -> building-storefronts / ecommerce-storefront; API facts -> MCP medusa-docs; "what exists / which hook/event/route" -> `medusa-atlas search <term>` BEFORE grepping node_modules/@medusajs; patterns -> aaxis-medusa:solutions.',
     'Edits to src/{workflows,modules,subscribers,jobs,links,api,admin} and medusa-config are gated until one atlas query has run this session.',
   ];

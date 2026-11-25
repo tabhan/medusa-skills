@@ -90,15 +90,24 @@ export async function decide(payload) {
   }
 
   const [, state] = c.loadState(c.sessionKey(payload));
-  const idx = await c.indexState(project.root);
+  const health = await c.indexHealth(project.root);
 
   if (isExtensionFile(rel)) {
-    if (!state.queried && idx !== 'missing') {
+    // unusable index (manifest missing/corrupt, schema mismatch, lockfile changed): answers would mislead, so deny until rebuilt
+    if (health.state === 'unusable') {
+      return c.denyOrAdvise(`${c.indexLine(project.root, health).replace(/\.?$/, '.')} Run it (or ask the user), then retry this edit.`);
+    }
+    if (!state.queried) {
       const term = suggestTerm(rel, text);
       return c.denyOrAdvise(`Query the atlas first: medusa-atlas search ${term}  (then retry this edit; one query unlocks the session). Why: extension points for ${rel} may already exist as workflow hooks/events/links.`);
     }
     const notes = [];
-    if (idx === 'missing') notes.push(`atlas index missing, not blocking. Build it once: medusa-atlas build --project ${project.root}`);
+    let userMsg;
+    if (health.state === 'stale' && !state.behind_warned) { // usable but behind: never blocks, never rebuilds here; one line per session
+      c.updateState(c.sessionKey(payload), (st) => { st.behind_warned = true; });
+      userMsg = `[aaxis-medusa] atlas index may be stale (${health.reasons.join(', ')}); it reindexes in the background when this turn ends.`;
+      notes.push(userMsg);
+    }
     const hits = [];
     for (const term of identifiers(text)) {
       if (hits.length >= 3) break;
@@ -109,7 +118,10 @@ export async function decide(payload) {
     if (mm) notes.push(`model change in module ${mm[1]}: run \`npx medusa db:generate ${mm[1]}\` then \`db:migrate\`.`);
     for (const [re, msg] of REMINDERS) if (re.test(rel)) notes.push(msg);
     if (/from\s+["']@medusajs\/(?:medusa\/|utils["'])/.test(text)) notes.push('import from @medusajs/framework/* (and /utils via framework), not @medusajs/medusa internals or @medusajs/utils directly.');
-    return notes.length ? c.context('PreToolUse', notes.join('\n')) : null;
+    if (!notes.length) return null;
+    const out = c.context('PreToolUse', notes.join('\n'));
+    if (userMsg) out.systemMessage = userMsg;
+    return out;
   }
 
   if (/^src\//.test(rel) && /from\s+["']@medusajs\/(?:medusa\/|utils["'])/.test(text)) {

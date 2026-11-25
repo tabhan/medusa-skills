@@ -22,7 +22,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { findProject as findProjectRoot, findConfig } from './projroot.mjs';
+import { findProject as findProjectRoot, findConfig, resolveGeneration, baseOf, atlasBase, GEN_DIR, CURRENT } from './projroot.mjs';
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXIT = { OK: 0, BUILD_ERRORS: 1, STALE: 1, MISSING: 2, ENV: 3, LOCKED: 4, NO_HITS: 5 };
@@ -41,7 +41,7 @@ export const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex
 export const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 export const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-export { findConfig };
+export { findConfig, resolveGeneration, baseOf, atlasBase, GEN_DIR, CURRENT };
 
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
@@ -49,11 +49,12 @@ function readJson(p) {
 
 /**
  * Locate the Medusa project from a directory (or a file inside it); see atlas/projroot.mjs (shared with hooks and setup).
- * Returns {root, backend, outDir} or null. `root` = workspace root (index + lock file live there).
+ * Returns {root, backend, outDir} or null. `root` = workspace root (index + lock file live there); `outDir` is the index
+ * generation current right now (read once here: pass the project object around so one query sees one generation).
  */
 export function findProject(start) {
   const p = findProjectRoot(start || process.cwd());
-  return p ? { root: p.root, backend: p.backend, outDir: path.join(p.root, '.medusa-ai', 'atlas') } : null;
+  return p ? { root: p.root, backend: p.backend, outDir: resolveGeneration(atlasBase(p.root)) } : null;
 }
 
 export function requireProject(start) {

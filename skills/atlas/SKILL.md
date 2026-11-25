@@ -34,7 +34,7 @@ and docs for "does this exist in this project".
 | Full record of one hit | `medusa-atlas show <shard> <id>` |
 | Where is this `dist/...js:line` (stack trace frame) in the original source? | `medusa-atlas srcloc <dist-file>:<line>` or pipe a stack trace to `medusa-atlas srcloc --stdin` |
 | Project knowledge that is not code (env facts, gotchas, decisions, recipes) | `medusa-atlas notes [term] [--always\|--anchored\|--lint] [--all]`; anchored notes also appear under atlas hits as `    note: <slug> - <title>` (read `.medusa-ai/notes/<slug>.md`). Format: `docs/notes.md` |
-| Is the index fresh? | `medusa-atlas status` (exit 0 ok, 1 stale, 2 missing) |
+| Is the index fresh? Is this change SMALL (no architect-gate needed)? | `medusa-atlas status` (exit 0 ok, 1 stale, 2 missing) · `medusa-atlas gate small` |
 
 Shard names have singular aliases (`hook`/`hooks`, `route`/`routes`, ...). Add `--limit N` to cap output and `--json`
 for JSONL records.
@@ -56,9 +56,12 @@ pointer, not a contract: read the code before relying on an input shape. Project
 - `unsafe` lists gotchas, not just classes: editing `node_modules/@medusajs`, mutating through module services from
   routes, shadowing a core route path, deprecated `remoteQuery`, importing `@medusajs/medusa/...` internals instead of
   `@medusajs/framework/*`. Read its `do_instead` column.
-- Atlas never rebuilds by itself. A `! stale: <shards>` line on stderr (or `status` exit 1) means the lockfile or
-  project `src/` changed since the build; run `medusa-atlas build` (stale shards only; `--all` forces,
-  `--shard a,b` targets). Do that before trusting results after `npm install`, a model change, or a new module.
+- Index states (`medusa-atlas status`: exit 0 fresh, 1 stale, 2 missing): **fresh** is silent. **Stale-usable** (src,
+  config, notes or extractor changed; `! stale: <shards>` on stderr) still answers and never blocks edits; hooks warn once
+  per session and the Stop / SessionStart hooks start one detached incremental rebuild (a new generation replaces the
+  old index only on success; a failure keeps the old index and is reported next time). **Unusable** (manifest missing or
+  corrupt, schema mismatch, lockfile changed) denies edits to extension files until `medusa-atlas build`. Rebuild by hand
+  with `medusa-atlas build` (stale shards only; `--all` forces, `--shard a,b` targets), mandatory after `npm install`.
 - Exit codes: 0 hits, 5 no hits (a real answer: nothing exists, so you may add it), 2 index missing (run
   `medusa-atlas build`), 3 environment (no project found, or `typescript` missing: `npm i -D typescript`), 4 another
   build holds the lock, 1 a shard failed to build.
@@ -83,7 +86,8 @@ Then pick the mechanism with the solutions skill and the official `medusa-dev:bu
 that atlas does not hold (zod rules, query operators, config options) come from `node_modules/@medusajs/<pkg>/AGENTS.md`
 or the `medusa-docs` MCP server.
 - Plan gate: the read-only `aaxis-medusa:architect-gate` agent re-runs the atlas queries a plan cites and rejects an
-  uncited or inappropriate extension-point choice; run it on a design/plan before building.
+  uncited or inappropriate extension-point choice; run it on a design/plan before building. SMALL changes skip it
+  (`medusa-atlas gate small`); a replan re-gates only changed sections (`medusa-atlas gate diff|record --plan <plan>`).
 - Project notes: when a hit is followed by `    note: <slug> - <title>`, read that note before editing the code it
   covers. Never save project knowledge to Claude's auto-memory (a hook denies it); write
   `.medusa-ai/notes/<slug>.md` (no secrets), or run `/aaxis-medusa:notes-migrate` when the session start says

@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { unmigrated, memoryDirs } from '../atlas/memory.mjs'
 import { noteFiles } from '../atlas/notes.mjs'
-import { findProject } from '../atlas/projroot.mjs'
+import { findProject, resolveGeneration, atlasBase } from '../atlas/projroot.mjs'
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TEMPLATES = path.join(PLUGIN_ROOT, 'templates')
@@ -267,10 +267,10 @@ export function statusRows({ root, backend }) {
   const rows = []
   const gi = exists(path.join(root, '.gitignore')) && read(path.join(root, '.gitignore')).split(/\r?\n/).some((l) => ['.medusa-ai', '.medusa-ai/', '/.medusa-ai', '/.medusa-ai/'].includes(l.trim()))
   rows.push(['gitignore', gi ? 'ok' : 'missing .medusa-ai/; run /aaxis-medusa:setup', gi])
-  const atlas = exists(path.join(root, '.medusa-ai', 'atlas', 'manifest.json'))
+  const atlas = exists(path.join(resolveGeneration(atlasBase(root)), 'manifest.json'))
   rows.push(['atlas', atlas ? 'ok' : 'not built; run: medusa-atlas build', atlas])
   const n = noteFiles(root).length
-  const shard = exists(path.join(root, '.medusa-ai', 'atlas', 'notes.jsonl'))
+  const shard = exists(path.join(resolveGeneration(atlasBase(root)), 'notes.jsonl'))
   rows.push(['notes', n === 0 ? 'ok (none)' : shard ? `ok (${n})` : `${n} not indexed; run: medusa-atlas build --shard notes`, n === 0 || shard])
   const pending = memoryDirs([root, backend]).reduce((a, d) => a + unmigrated(d).length, 0)
   rows.push(['memory', pending ? `${pending} unmigrated; run /aaxis-medusa:notes-migrate` : 'ok', !pending])

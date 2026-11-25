@@ -99,12 +99,13 @@ test('gate: non-extension, excluded and out-of-project paths are allowed without
   assert.equal(outside.out, null);
 });
 
-test('gate: index missing does not block, advises build', () => {
+test('gate: an unusable (missing) index denies extension edits with the build command; non-extension files and ENFORCE=0 pass', () => {
   const r = hook('pretooluse_edit', edit(sid(), 'src/workflows/a.ts'), { STUB_STATE: 'missing' });
-  assert.equal(verdict(r), 'context');
-  assert.match(hso(r).additionalContext, /medusa-atlas build/);
+  assert.equal(verdict(r), 'deny');
+  assert.match(hso(r).permissionDecisionReason, /medusa-atlas build/);
+  assert.equal(verdict(hook('pretooluse_edit', edit(sid(), 'src/lib/a.ts'), { STUB_STATE: 'missing' })), 'none');
+  assert.match(hso(hook('pretooluse_edit', edit(sid(), 'src/workflows/a.ts'), { STUB_STATE: 'missing', AAXIS_MEDUSA_ENFORCE: '0' })).additionalContext, /advisory.*medusa-atlas build/);
 });
-
 test('gate: ENFORCE=0 set by the human downgrades to advisory', () => {
   const r = hook('pretooluse_edit', edit(sid(), 'src/workflows/a.ts'), { AAXIS_MEDUSA_ENFORCE: '0' });
   assert.equal(verdict(r), 'context');
@@ -411,7 +412,7 @@ test('B2: the override switch cannot be written into settings (JSON-decoded), .e
 
 test('S1: path checks use the realpath of the nearest existing ancestor', () => {
   const link = path.join(backend, 'wf-link');
-  fs.rmSync(link, { force: true });
+  fs.rmSync(link, { force: true, recursive: true });
   fs.mkdirSync(path.join(backend, 'src/workflows'), { recursive: true });
   fs.symlinkSync(path.join(backend, 'src/workflows'), link);
   const s = sid();
@@ -419,16 +420,16 @@ test('S1: path checks use the realpath of the nearest existing ancestor', () => 
   assert.equal(verdict(hook('pretooluse_edit', edit(s, 'src/../src/workflows/a.ts'))), 'deny');
   assert.equal(verdict(hook('pretooluse_bash', bash(sid(), 'echo x > wf-link/a.ts'))), 'deny');
   const mlink = path.join(backend, 'mig-link');
-  fs.rmSync(mlink, { force: true });
+  fs.rmSync(mlink, { force: true, recursive: true });
   fs.symlinkSync(path.join(backend, 'src/modules/blog/migrations'), mlink);
   assert.equal(verdict(hook('pretooluse_edit', edit(s, 'mig-link/Migration20240101.ts'))), 'deny');
   assert.equal(verdict(hook('pretooluse_bash', bash(sid(), 'rm mig-link/Migration20240101.ts'))), 'deny');
   const nlink = path.join(backend, 'nm-link');
-  fs.rmSync(nlink, { force: true });
+  fs.rmSync(nlink, { force: true, recursive: true });
   fs.mkdirSync(path.join(ws, 'node_modules/@medusajs/core-flows'), { recursive: true });
   fs.symlinkSync(path.join(ws, 'node_modules/@medusajs/core-flows'), nlink);
   assert.equal(verdict(hook('pretooluse_edit', edit(s, 'nm-link/x.js'))), 'deny');
-  fs.rmSync(link); fs.rmSync(mlink); fs.rmSync(nlink);
+  for (const l of [link, mlink, nlink]) fs.unlinkSync(l); // Node 24: rmSync on a symlink-to-dir throws ERR_FS_EISDIR
 });
 
 test('S2: only a real atlas query (command word + query subcommand + term) sets queried', () => {

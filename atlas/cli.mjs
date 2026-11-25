@@ -12,14 +12,15 @@ import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import { AtlasError, EXIT, PLUGIN_ROOT, findProject, requireProject, posix } from './common.mjs';
 import { readManifest } from './store.mjs';
-import { build, refreshNotes } from './build.mjs';
-import { shardStatus, indexState } from './index.mjs';
+import { build, buildStaged, refreshNotes } from './build.mjs';
+import * as gate from './gate.mjs';
+import { shardStatus, indexState, indexHealth } from './index.mjs';
 import { search, searchShard, show, resolveShardName } from './search.mjs';
 import * as reg from './extractors/index.mjs';
 import * as notes from './notes.mjs';
 import * as memory from './memory.mjs';
 
-const HELP = `medusa-atlas build [--all] [--shard a,b] [--project DIR]
+const HELP = `medusa-atlas build [--all] [--shard a,b] [--background] [--project DIR]   --background: staged incremental rebuild, new generation flips in only on success
 medusa-atlas status [--json]                      exit 0 ok | 1 stale | 2 missing
 medusa-atlas search <term> [--shard s] [--limit N] [--json]
 medusa-atlas <shard> <term> [--limit N] [--json]  ${Object.keys(reg.ALIASES).join('|')}
@@ -27,11 +28,12 @@ medusa-atlas show <shard> <id> [--json]
 medusa-atlas notes [term] [--always|--anchored|--lint] [--all] [--limit N] [--json]   project notes (.medusa-ai/notes)
 medusa-atlas memory inventory|apply [--plan FILE|-] [--json] [--no-build]   auto-memory -> notes
 medusa-atlas version [diff|applies] [--json]       installed Medusa version; diff vs index/last session; which guidance applies (docs/VERSIONING.md)
+medusa-atlas gate small|diff|record|check [--plan FILE] [--gate FILE] [--files a,b]   architect-gate: SMALL exemption, per-section re-gating (exit 0 ok, 1 not)
 medusa-atlas srcloc <dist-file>:<line>[:<col>] | --reverse <pkg>/<src/x.ts>:<line> | --stdin
 common: --project DIR (start directory for project discovery)
 `;
 
-const BOOL = new Set(['all', 'json', 'help', 'reverse', 'stdin', 'always', 'anchored', 'lint', 'no-build', 'verbose']);
+const BOOL = new Set(['all', 'json', 'help', 'reverse', 'stdin', 'always', 'anchored', 'lint', 'no-build', 'verbose', 'background']);
 
 export function parseArgs(argv) {
   const flags = {};
@@ -77,19 +79,56 @@ function cmdStatus(project, flags, io) {
   const man = readManifest(project.outDir);
   const st = shardStatus(project);
   const state = indexState(project);
+  const health = indexHealth(project);
   const code = state === 'ok' ? EXIT.OK : state === 'stale' ? 1 : EXIT.MISSING;
   if (flags.json) {
-    io.stdout.write(JSON.stringify({ state, built_at: man?.built_at ?? null, medusa_version: man?.medusa_version ?? null, outDir: project.outDir, shards: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, { ...v, count: man?.shards?.[k]?.count ?? null }])) }) + '\n');
+    io.stdout.write(JSON.stringify({ state, health: { state: health.state, cause: health.cause ?? null, reasons: health.reasons }, built_at: man?.built_at ?? null, medusa_version: man?.medusa_version ?? null, outDir: project.outDir, shards: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, { ...v, count: man?.shards?.[k]?.count ?? null }])) }) + '\n');
   } else {
     io.stdout.write(`index: ${state}  (${project.outDir})${man?.medusa_version ? `  medusa ${man.medusa_version}` : ''}\n`);
     for (const [k, v] of Object.entries(st)) io.stdout.write(`  ${k.padEnd(12)} ${v.state.padEnd(8)} ${String(man?.shards?.[k]?.count ?? '-').padStart(6)}  ${v.reasons.join(', ')}\n`);
-    if (state !== 'ok') io.stdout.write('run: medusa-atlas build\n');
+    if (health.state === 'unusable') io.stdout.write(`index unusable (${health.cause}: ${health.reasons.join(', ')}); edits to extension files are denied until: medusa-atlas build\n`);
+    else if (state !== 'ok') io.stdout.write('run: medusa-atlas build  (hooks reindex in the background at Stop / SessionStart)\n');
   }
   return code;
 }
 
+/** gate small|diff|record|check: needs no atlas index. Exit 0 = ok/small/recorded, 1 = not. */
+function cmdGate(action, flags, io) {
+  const plan = flags.plan && path.resolve(io.cwd, flags.plan);
+  const gateFile = flags.gate ? path.resolve(io.cwd, flags.gate) : plan && gate.defaultGateFile(plan);
+  const change = () => {
+    const g = gate.gitChange(flags.project ? path.resolve(io.cwd, flags.project) : io.cwd);
+    return flags.files ? { paths: String(flags.files).split(',').map((f) => f.trim()).filter(Boolean), added: g.added } : g;
+  };
+  if (action === 'small') {
+    const c = change();
+    const r = gate.isSmallChange(c.paths, c.added);
+    io.stdout.write(`${r.small ? 'SMALL' : 'not SMALL'}: ${r.reason}\n`);
+    return r.small ? 0 : 1;
+  }
+  if (!plan || !['diff', 'record', 'check'].includes(action)) { io.stderr.write('usage: medusa-atlas gate small|diff|record|check [--plan FILE] [--gate FILE] [--files a,b]\n'); return 2; }
+  if (action === 'record') {
+    const ok = gate.gateRecord(plan, gateFile);
+    io.stdout.write(ok ? 'recorded the approved plan sections\n' : `${path.basename(gateFile)} is not approved; nothing recorded\n`);
+    return ok ? 0 : 1;
+  }
+  if (action === 'diff') {
+    const d = gate.gateDiff(plan, gateFile);
+    io.stdout.write(d.recorded ? `re-gate only changed/new sections\n${['changed', 'new', 'removed', 'unchanged'].map((k) => `${k}: ${d[k].join('; ') || '-'}`).join('\n')}\n` : 'no approved sections recorded: gate the whole plan\n');
+    return 0;
+  }
+  const state = gate.gateState(plan, gateFile, change());
+  io.stdout.write(`gate: ${state}${state === 'small' ? ' (exempt: no verdict needed)' : ''}\n`);
+  return state === 'small' || state === 'approved' ? 0 : 1;
+}
+
 async function cmdBuild(project, flags, io) {
   const shards = flags.shard ? reg.parseShardList(flags.shard) : undefined;
+  if (flags.background) {
+    const r = await buildStaged(project, { shards, all: !!flags.all });
+    io.stdout.write(`background rebuild: ${r}\n`);
+    return r === 'failed' ? EXIT.BUILD_ERRORS : EXIT.OK;
+  }
   const res = await build(project, { all: !!flags.all, shards, out: { write: (s) => io.stdout.write(s) } });
   if (!res.targets.length) io.stdout.write('all shards fresh; nothing to rebuild\n');
   else io.stdout.write(`done in ${(res.ms / 1000).toFixed(1)}s -> ${project.outDir}\n`);
@@ -182,6 +221,7 @@ export async function main(argv, ioIn) {
       const rest = argv.slice(argv.indexOf('version') + 1);
       return Number(await mod.run(rest, io, flags.project ? path.resolve(io.cwd, flags.project) : io.cwd));
     }
+    if (cmd === 'gate') return cmdGate(pos[1], flags, io);
     if (cmd === 'srcloc') return await cmdSrcloc(argv.slice(argv.indexOf('srcloc') + 1), io);
 
     const start = flags.project ? path.resolve(io.cwd, flags.project) : io.cwd;

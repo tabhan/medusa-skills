@@ -1,6 +1,6 @@
 {
   "name": "aaxis-medusa",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Medusa v2 atlas (extension-point index), guard hooks, solutions and ai-sdlc-c1 adapter",
   "skills": ["./skills/atlas", "./skills/solutions"],
   "agents": ["./agents/architect-gate.md"],

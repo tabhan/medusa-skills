@@ -2,9 +2,9 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { AtlasError, EXIT, acquireLock, loadTs, resolvePkg, posix, PLUGIN_ROOT } from './common.mjs';
+import { AtlasError, EXIT, acquireLock, atomicWrite, baseOf, resolveGeneration, GEN_DIR, CURRENT, loadTs, resolvePkg, posix, PLUGIN_ROOT } from './common.mjs';
 import { createHelpers } from './ts.mjs';
-import { writeShard, readShardAll, readManifest, writeManifest, SCHEMA, MissingShard, hasShard } from './store.mjs';
+import { writeShard, readShardAll, readManifest, writeManifest, SCHEMA_VERSION, MissingShard, hasShard, recordFailure, clearFailure, FAIL_FILE, KICK_FILE, MANIFEST } from './store.mjs';
 import { currentStamps, inputsHash, shardStatus } from './index.mjs';
 import * as reg from './extractors/index.mjs';
 
@@ -57,6 +57,7 @@ export async function makeContext(project, { ts, warn, noTs } = {}) {
 
 /**
  * Build shards. Default: stale/missing shards (+ dependents). opts: {all, shards:[names], out:{write}, available?:[names], loader?:async name=>module, ts?:module (test seams)}
+ * Writes into project.outDir in place (the current generation, or the flat index). opts.lockHeld: the caller (buildStaged) holds the lock.
  * Returns {built:{name:count}, errors:{name:message}, targets:[...], ms}. Throws AtlasError for env/lock problems (before any write).
  */
 export async function build(project, opts = {}) {
@@ -79,13 +80,13 @@ export async function build(project, opts = {}) {
 
   const noTs = targets.every((n) => reg.NO_TS.has(n));
   const ts = opts.ts || (noTs ? null : loadTs(project)); // E_NO_TS before taking the lock
-  const release = acquireLock(path.join(project.outDir, '.lock'));
+  const release = opts.lockHeld ? () => {} : acquireLock(path.join(baseOf(project.outDir), '.lock'));
   const built = {};
   const errors = {};
   try {
     const ctx = await makeContext(project, { ts, noTs, warn: (m) => out.write(`! ${m}\n`) });
     const pre = currentStamps(project, targets); // snapshot before extraction: an edit mid-build stays stale
-    const manifest = readManifest(project.outDir) || { schema: SCHEMA, shards: {} };
+    const manifest = readManifest(project.outDir) || { schema: SCHEMA_VERSION, shards: {} };
     manifest.medusa_version = ctx.medusaVersion;
     for (const name of targets) {
       const failedDep = reg.dependsOf(name).find((d) => errors[d]);
@@ -127,4 +128,61 @@ export async function refreshNotes(project) {
     const res = await build(project, { shards: ['notes'] });
     return !res.errors.notes;
   } catch { return false; }
+}
+
+const STAGING = '.staging-';
+const COPY_SKIP = new Set(['.lock', FAIL_FILE, KICK_FILE, GEN_DIR, CURRENT]);
+
+/**
+ * Publish `staging` as generation `<base>/gen/<id>`, then flip the `<base>/current` pointer file (temp + rename, atomic).
+ * The previous generation stays for in-flight readers; older ones go. A pre-generation flat index is removed one flip
+ * later, for the same reason. Returns the new generation dir.
+ */
+export function publishGeneration(base, staging) {
+  const gens = path.join(base, GEN_DIR);
+  fs.mkdirSync(gens, { recursive: true });
+  const id = `${String(Date.now()).padStart(15, '0')}-${process.pid}`;
+  const cur = resolveGeneration(base);
+  const prev = cur === base ? null : path.basename(cur);
+  fs.renameSync(staging, path.join(gens, id));
+  atomicWrite(path.join(base, CURRENT), `${GEN_DIR}/${id}\n`);
+  for (const old of fs.readdirSync(gens)) if (old !== id && old !== prev) fs.rmSync(path.join(gens, old), { recursive: true, force: true });
+  if (prev) {
+    for (const e of fs.readdirSync(base)) if (e.endsWith('.jsonl') || e === MANIFEST || e === 'cache') fs.rmSync(path.join(base, e), { recursive: true, force: true });
+  }
+  return path.join(gens, id);
+}
+
+/**
+ * Incremental rebuild that never touches the live index until it fully succeeds: copy the live generation (or the flat
+ * index) to a staging dir, rebuild stale/missing shards there, publish a new generation. Any failure removes the staging
+ * dir, keeps the live index and records `.rebuild-failed.json`; success clears it.
+ * Returns 'built' | 'fresh' | 'running' (another build holds the lock) | 'failed'. Never throws. opts as build().
+ */
+export async function buildStaged(project, opts = {}) {
+  const base = baseOf(project.outDir);
+  let release;
+  try { release = acquireLock(path.join(base, '.lock')); } catch { return 'running'; }
+  const staging = path.join(base, GEN_DIR, `${STAGING}${process.pid}`);
+  try {
+    const live = resolveGeneration(base);
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+    for (const e of fs.readdirSync(live)) { // entry by entry: the live dir may be the base that contains the staging dir
+      if (!COPY_SKIP.has(e) && !e.includes('.tmp.')) fs.cpSync(path.join(live, e), path.join(staging, e), { recursive: true, filter: (src) => !path.basename(src).includes('.tmp.') });
+    }
+    const res = await build({ ...project, outDir: staging }, { ...opts, lockHeld: true });
+    const failed = Object.keys(res.errors);
+    if (failed.length) throw new Error(`shard(s) failed: ${failed.map((n) => `${n}: ${res.errors[n]}`).join('; ')}`);
+    if (!Object.keys(res.built).length) { clearFailure(base); return 'fresh'; }
+    publishGeneration(base, staging);
+    clearFailure(base);
+    return 'built';
+  } catch (e) {
+    recordFailure(base, `${e?.name || 'Error'}: ${e?.message || e}`);
+    return 'failed';
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+    release();
+  }
 }
