@@ -449,7 +449,7 @@ test('gate small: importing Medusa internals is a risk construct, public entry p
   const ok = ['import { Modules } from "@medusajs/framework/utils"', 'import { x } from "@medusajs/medusa/core-flows"', 'import m from "@medusajs/medusa"', 'import s from "@medusajs/js-sdk"', '// see @medusajs/medusa/dist/foo for details'];
   for (const line of bad) {
     write(f, `${line}\n`); // tracked file, modified
-    assert.deepEqual(small(), { small: false, reason: 'not SMALL: imports Medusa internals' }, line);
+    assert.deepEqual(small(), { small: false, reason: 'imports Medusa internals' }, line);
     write(f, 'export const x = 1\n'); write(path.join(d, 'src/jobs/new.ts'), `${line}\n`); // untracked file
     assert.equal(small().small, false, `untracked: ${line}`);
     fs.rmSync(path.join(d, 'src/jobs/new.ts'));
@@ -471,4 +471,24 @@ test('gate small: untracked files count by content and path, not just by name', 
   write(path.join(d, 'src/subscribers/new.ts'), 'export const x = 1\n');
   write(path.join(d, 'src/workflows/w.ts'), 'export const w = 1\n');
   assert.equal(small(), false, 'untracked risk path');
+});
+
+test('gate small CLI: every not-SMALL reason prints with exactly one "not SMALL: " prefix', async () => {
+  const d = tmpdir('gate-prefix-');
+  const git = (...a) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+  write(path.join(d, 'README.md'), 'x'); write(path.join(d, 'src/jobs/j.ts'), 'export const x = 1\n'); git('add', '.'); git('commit', '-qm', 'init');
+  const f = path.join(d, 'src/jobs/j.ts');
+  const run = async (...a) => { const io = captureIo(d); const code = await main(['gate', 'small', ...a], io); return { code, out: io.out() }; };
+  const cases = [
+    [() => run('--files', 'a.ts,b.ts,c.ts,d.ts'), /^not SMALL: 4 files \(max 3\)\n$/],
+    [() => run('--files', 'src/workflows/a.ts'), /^not SMALL: risk path src\/workflows\/a\.ts\n$/],
+    [() => { write(f, 'class A extends ProductModuleService {}\n'); return run(); }, /^not SMALL: adds a module service override or @medusajs patch\n$/],
+    [() => { write(f, 'import x from "@medusajs/medusa/dist/foo"\n'); return run(); }, /^not SMALL: imports Medusa internals\n$/],
+  ];
+  for (const [go, re] of cases) {
+    const r = await go();
+    assert.equal(r.code, 1);
+    assert.match(r.out, re);
+  }
 });

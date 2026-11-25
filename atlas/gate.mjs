@@ -33,7 +33,7 @@ export function isSmallChange(paths, addedText = '') {
   const risky = files.find((p) => RISK_PATH.test(p));
   if (risky) return { small: false, reason: `risk path ${risky}` };
   if (RISK_CONTENT.test(addedText)) return { small: false, reason: 'adds a module service override or @medusajs patch' };
-  if (RISK_IMPORT.test(addedText)) return { small: false, reason: 'not SMALL: imports Medusa internals' };
+  if (RISK_IMPORT.test(addedText)) return { small: false, reason: 'imports Medusa internals' };
   return { small: true, reason: `${files.length} file(s), no risk path` };
 }
 
