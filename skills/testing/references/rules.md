@@ -55,6 +55,11 @@ Behaviour that rides events or ordering (publish, autosave, revalidate, subscrib
 real trigger: the button, the endpoint, the workflow. A seeded end state cannot catch a flush-order or lost-update bug.
 Add one scenario that drives the real path even when seeders could shortcut the setup.
 
+Scheduled work (cron, job queues, scheduled publish, sweeps) is never awaited on its clock. The test makes the work
+due (schedule it a moment ahead, or set its due time through the API), then runs it through its own entry point: the
+job-run endpoint, the `medusa exec` script, the scheduled job's handler, the command an external scheduler calls.
+A ceiling sized to a cron interval is the symptom: the scenario waits a minute to prove nothing the entry point does not.
+
 ## 5. Locators, waits, timing
 
 - Locators are `data-testid` and `data-*` state attributes from one central map. Never copy text, CSS classes or

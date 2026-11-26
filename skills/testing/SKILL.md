@@ -30,6 +30,7 @@ the mechanics from the project's own config and apply only the authoring rules.
 | Re-runnable? | Worker-scoped natural key, upsert, purge own rows by key | rules.md 2 |
 | List, "zero results" or empty-state assertion? | Filter on a key the scenario owns; empty by construction; never a whole-collection empty, never a collection lock | rules.md 3 |
 | Bug rides events or ordering? | Drive the real trigger (publish, autosave, revalidate), not a seeded end state | rules.md 4 |
+| Scheduled job, cron or queue? | Make it due, then run its entry point (run endpoint, exec script, job handler); never wait for the clock | rules.md 4 |
 | Locator or wait? | `data-testid` / `data-*` state; web-first assertions, `expect.poll`, named ceilings; no sleeps | rules.md 5 |
 | Unit or integration test quality? | Name the guarded production condition; flipping it must turn the test red | rules.md 6 |
 | Passes alone, fails in the full run? | Shared-state race: key-scope, upsert, own-rows purge, simulate, named lock, `@serial` last | parallelism.md |
@@ -62,6 +63,7 @@ Reviews, verifiers and e2e environments cost wall time and tokens; spend them wh
   placeholders; config fails fast listing every problem.
 - Put project names, data or assets in platform tests.
 - Assert on an unfiltered list or require a collection to be empty (pages, media, products), with or without a lock.
+- Wait for a cron or scheduler tick; run the job's entry point instead.
 - Rely on ambient data, fixed sleeps, `timeout: <ms>` literals, copied text, CSS classes or styles as locators.
 - Truncate or delete without a key filter on shared databases; call a global reindex, cache flush or delete.
 - Clear cookies to "reset" inside parallel features; use `@serial` before the cheaper fixes.
