@@ -22,3 +22,5 @@ manager; the backend has no plain `test` script, and the root `<pm> run test` ru
 - Data written by the feature is asserted through `query.graph` or the API, not raw SQL.
 - Browser E2E exists only if the project has a storefront (`apps/storefront`) and an ADR naming an E2E framework; a
   backend-only change records its ACs as proven at the API layer and says so in the report, never as an E2E pass.
+
+For browser e2e (playwright-bdd features, seeders, isolated environment, conformance and waivers) follow the `aaxis-medusa:testing` skill; quote harness mechanics from the project's own testing doc.

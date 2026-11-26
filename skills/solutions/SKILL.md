@@ -21,6 +21,7 @@ route exists" (the atlas skill).
 | Load an external catalog (products, categories, variants, prices, images, stock) | `catalog-import.md` |
 | Write a custom workflow or step; compensation; `transform` / `when`; why the constructor rejects `if` | `compensation.md` |
 | Test a route, workflow, hook, link or module; test commands; DB isolation | `integration-tests.md` |
+| Write or run unit / integration / e2e tests, conformance | the `aaxis-medusa:testing` skill (`skills/testing/SKILL.md`); backend commands stay in `integration-tests.md` |
 
 Each reference has the same sections: When, Decision, Recipe, Gotchas, Atlas queries, Official pointers.
 

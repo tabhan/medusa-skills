@@ -23,3 +23,16 @@ test('plugin.json registers existing skills, commands and the read-only architec
 test('the gate is mentioned where designs are made: role-architect extension, solutions and atlas skills, README', () => {
   for (const f of ['templates/skill-extensions/role-architect.md', 'skills/solutions/SKILL.md', 'skills/atlas/SKILL.md', 'README.md']) assert.match(fs.readFileSync(path.join(ROOT, f), 'utf8'), /architect-gate/, f);
 });
+
+test('testing skill and its references exist, are registered, and solutions links it', () => {
+  const p = json('.claude-plugin/plugin.json');
+  assert.ok(p.skills.includes('./skills/testing'));
+  assert.match(fs.readFileSync(path.join(ROOT, 'skills/testing/SKILL.md'), 'utf8'), /^name: testing$/m);
+  for (const r of ['rules', 'parallelism', 'harness', 'conformance']) {
+    const text = fs.readFileSync(path.join(ROOT, `skills/testing/references/${r}.md`), 'utf8');
+    assert.match(text, /^topic: /m, r);
+    assert.match(text, /^medusa: ">=2\.0\.0"$/m, r);
+    assert.ok(text.split('\n').length <= 120, `${r} too long`);
+  }
+  assert.match(fs.readFileSync(path.join(ROOT, 'skills/solutions/SKILL.md'), 'utf8'), /aaxis-medusa:testing/);
+});
