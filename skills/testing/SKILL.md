@@ -28,7 +28,7 @@ the mechanics from the project's own config and apply only the authoring rules.
 | Which level proves it? | Cheapest that proves it: unit (pure logic), integration (runner or `getPayload`), e2e only for user-visible cross-app behaviour; unit never counts as acceptance coverage | rules.md 1 |
 | Where does test data come from? | `@seed:<name>` seeders over the Admin API / Payload REST with the worker's session; never SQL or module services | rules.md 2 |
 | Re-runnable? | Worker-scoped natural key, upsert, purge own rows by key | rules.md 2 |
-| List or "zero results" assertion? | Filter on a key the scenario owns; empty by construction | rules.md 3 |
+| List, "zero results" or empty-state assertion? | Filter on a key the scenario owns; empty by construction; never a whole-collection empty, never a collection lock | rules.md 3 |
 | Bug rides events or ordering? | Drive the real trigger (publish, autosave, revalidate), not a seeded end state | rules.md 4 |
 | Locator or wait? | `data-testid` / `data-*` state; web-first assertions, `expect.poll`, named ceilings; no sleeps | rules.md 5 |
 | Unit or integration test quality? | Name the guarded production condition; flipping it must turn the test red | rules.md 6 |
@@ -61,6 +61,7 @@ Reviews, verifiers and e2e environments cost wall time and tokens; spend them wh
 - Commit environment-specific values (hosts, ports, credentials). The env file is git-ignored; a dist file holds
   placeholders; config fails fast listing every problem.
 - Put project names, data or assets in platform tests.
+- Assert on an unfiltered list or require a collection to be empty (pages, media, products), with or without a lock.
 - Rely on ambient data, fixed sleeps, `timeout: <ms>` literals, copied text, CSS classes or styles as locators.
 - Truncate or delete without a key filter on shared databases; call a global reindex, cache flush or delete.
 - Clear cookies to "reset" inside parallel features; use `@serial` before the cheaper fixes.

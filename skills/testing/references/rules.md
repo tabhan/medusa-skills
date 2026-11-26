@@ -42,6 +42,11 @@ conformance.
 - Every list assertion filters on a key the scenario owns (title prefix, handle, tag). Never assert on an unfiltered
   list: other workers and the baseline put rows there.
 - "Zero results" must be empty by construction: a keyword and a value the owned rows lack.
+- This includes the empty state of a list screen (pages, media, products): open it with a filter or search on a key
+  no row carries and assert the empty state there. Never require a whole collection to be empty, and never take an
+  exclusive lock on a collection to make it so: every worker writes to collections, so the lock serializes the suite
+  and still loses to any writer that forgot the shared lock. A "truly empty" variant of the screen (no rows at all)
+  is a component or unit test, not an e2e scenario.
 - Scoped operations only: no global delete, reindex or cache flush. Delete, reindex and revalidate by id or key.
 
 ## 4. Real trigger

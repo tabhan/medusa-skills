@@ -21,6 +21,8 @@ project's testing doc; read them there.
 ## Locks
 
 Use named locks instead of `@serial` for singletons: site globals, the home page, store settings, any one-row config.
+A collection (pages, media, products, customers) is never a singleton: isolate it with owned keys and filtered
+assertions (rules.md 3), not a lock.
 `@lock:<name>` is exclusive, `@lock-shared:<name>` shared with other readers. Locks are taken in sorted name order
 (no deadlocks) and a dead holder is detected and released. A lock serializes only the features that name it; everything
 else stays parallel.
