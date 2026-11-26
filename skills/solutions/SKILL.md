@@ -5,7 +5,8 @@ description: >-
   designing or implementing: extending a core flow (workflow hook vs new workflow vs subscriber, additional_data);
   relating data across modules (defineLink vs in-module relations, read-only links, query.graph); importing an external
   catalog (products, categories, variants, prices, images; for example a scraped SFCC JSON) via medusa exec;
-  workflow steps, compensation and constructor limits; integration tests (medusaIntegrationTestRunner).
+  workflow steps, compensation and constructor limits; integration tests (medusaIntegrationTestRunner); public URLs and
+  handles (no prefixes, one shared URL space, Medusa's handle rule).
 ---
 
 # solutions
@@ -21,6 +22,7 @@ route exists" (the atlas skill).
 | Load an external catalog (products, categories, variants, prices, images, stock) | `catalog-import.md` |
 | Write a custom workflow or step; compensation; `transform` / `when`; why the constructor rejects `if` | `compensation.md` |
 | Test a route, workflow, hook, link or module; test commands; DB isolation | `integration-tests.md` |
+| Public URLs, handles of products, categories, collections and CMS pages, URL prefixes, country prefixes | `url-handles.md` |
 | Write or run unit / integration / e2e tests, conformance | the `aaxis-medusa:testing` skill (`skills/testing/SKILL.md`); backend commands stay in `integration-tests.md` |
 
 Each reference has the same sections: When, Decision, Recipe, Gotchas, Atlas queries, Official pointers.
