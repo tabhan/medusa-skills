@@ -4,7 +4,8 @@ description: >-
   Testing rules for Medusa + Payload + Next platforms. USE WHENEVER writing, reviewing or running unit, integration or
   e2e tests: playwright-bdd features, steps and seeders (@seed tags), conformance scenarios and project waivers, the
   isolated e2e environment (own compose project, databases, bucket, guard), medusaIntegrationTestRunner naming, and
-  flaky or parallel-only failures (shared state, eventual consistency, shared cookies).
+  flaky or parallel-only failures (shared state, eventual consistency, shared cookies), and the review and
+  verification budget (review rounds, verifiers, e2e environments, model choice).
 ---
 
 # testing
@@ -39,6 +40,18 @@ the mechanics from the project's own config and apply only the authoring rules.
 | Config option added or changed? | Coverage matrix rows and a test per supported value | conformance.md |
 | Invariant vs option vs default? | Read capabilities, never hard-code a default; green under every profile | conformance.md |
 | Project must skip a conformance scenario? | Waiver with id, reason, owner, expiry in `conformance.yml` | conformance.md |
+
+## Budget
+
+Reviews, verifiers and e2e environments cost wall time and tokens; spend them where they change the outcome.
+
+- One review per change. After its fixes, the orchestrator reads the fix diff itself and merges; a second reviewer
+  round only when the fix deletes data or touches security, and then one narrow re-check at most.
+- One verifier per deploy, not per branch: batch the branches, deploy once, verify the running stack once.
+- One e2e environment per host at a time unless the user asks for more. Run the changed spec file first; the full
+  suite once, at merge.
+- Sonnet for review and verification; Opus only for design, data deletion or security.
+- Before a long or token-heavy step (e2e bring-up, image build, a wave of agents), say so and offer the lighter option.
 
 ## Never
 
