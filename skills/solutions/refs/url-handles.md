@@ -41,6 +41,9 @@ a request for a URL prefix (`/products/`, `/p/`) or a country prefix (`/<country
 ## Gotchas
 
 - A category handle is not validated by Medusa core; only products are. Validate categories and collections yourself.
+- `product_category.handle` is unique across ALL categories (`IDX_category_handle_unique`), not per parent. Two
+  children named `ofertas` under different parents cannot both exist: suffix the parent (`ofertas-tecnologia`). Paths
+  stay hierarchical; only the last segment carries the suffix.
 - Renaming a handle changes the URL. Decide on redirects explicitly; never leave old links to 404 silently.
 
 ## Atlas queries
