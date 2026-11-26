@@ -1,0 +1,57 @@
+---
+name: testing
+description: >-
+  Testing rules for Medusa + Payload + Next platforms. USE WHENEVER writing, reviewing or running unit, integration or
+  e2e tests: playwright-bdd features, steps and seeders (@seed tags), conformance scenarios and project waivers, the
+  isolated e2e environment (own compose project, databases, bucket, guard), medusaIntegrationTestRunner naming, and
+  flaky or parallel-only failures (shared state, eventual consistency, shared cookies).
+---
+
+# testing
+
+Tests are part of the platform. They run on a minimal reference host with no project code or data, and change only
+when platform behaviour changes. Three kinds: invariants (`@conformance`, hold under any valid configuration),
+configurable features (one test per supported option value), defaults (`@defaults`). Backend-only Medusa test commands
+live in `aaxis-medusa:solutions` (`refs/integration-tests.md`); this skill covers the browser layer, isolation and
+conformance.
+
+**Pointer rule.** When the project has `platform/docs/testing.md` or a test-kit README, every mechanic (make targets,
+env variables, flags, guard checks, tag grammar, file paths) is quoted from there, never from memory. These references
+hold the judgment calls and the shape of the harness; the project docs own the exact values. If neither exists, derive
+the mechanics from the project's own config and apply only the authoring rules.
+
+## Decide
+
+| Question | Answer | Reference |
+|---|---|---|
+| Which level proves it? | Cheapest that proves it: unit (pure logic), integration (runner or `getPayload`), e2e only for user-visible cross-app behaviour; unit never counts as acceptance coverage | rules.md 1 |
+| Where does test data come from? | `@seed:<name>` seeders over the Admin API / Payload REST with the worker's session; never SQL or module services | rules.md 2 |
+| Re-runnable? | Worker-scoped natural key, upsert, purge own rows by key | rules.md 2 |
+| List or "zero results" assertion? | Filter on a key the scenario owns; empty by construction | rules.md 3 |
+| Bug rides events or ordering? | Drive the real trigger (publish, autosave, revalidate), not a seeded end state | rules.md 4 |
+| Locator or wait? | `data-testid` / `data-*` state; web-first assertions, `expect.poll`, named ceilings; no sleeps | rules.md 5 |
+| Unit or integration test quality? | Name the guarded production condition; flipping it must turn the test red | rules.md 6 |
+| Passes alone, fails in the full run? | Shared-state race: key-scope, upsert, own-rows purge, simulate, named lock, `@serial` last | parallelism.md |
+| Image variants, revalidation or search not there yet? | Eventual consistency: poll with a named ceiling, never sleep once | parallelism.md |
+| How many workers, debug run? | Computed from cpus and ram, overridable; debug forces 1 | parallelism.md |
+| Where do tests run? | Only the e2e compose project, `e2e_*` databases, guard exit 3 on any mismatch | harness.md |
+| Integration test database? | `e2e_int_*` name, DB settings from the e2e env file | harness.md |
+| Config option added or changed? | Coverage matrix rows and a test per supported value | conformance.md |
+| Invariant vs option vs default? | Read capabilities, never hard-code a default; green under every profile | conformance.md |
+| Project must skip a conformance scenario? | Waiver with id, reason, owner, expiry in `conformance.yml` | conformance.md |
+
+## Never
+
+- Run tests against the dev stack, or point any connection at a non-`e2e` resource.
+- `docker compose down` without the e2e project flag, or delete by wildcard; destructive commands take exact names
+  from the e2e env file after verifying the prefix.
+- Commit environment-specific values (hosts, ports, credentials). The env file is git-ignored; a dist file holds
+  placeholders; config fails fast listing every problem.
+- Put project names, data or assets in platform tests.
+- Rely on ambient data, fixed sleeps, `timeout: <ms>` literals, copied text, CSS classes or styles as locators.
+- Truncate or delete without a key filter on shared databases; call a global reindex, cache flush or delete.
+- Clear cookies to "reset" inside parallel features; use `@serial` before the cheaper fixes.
+- Hard-code a default path, width, locale or slug in a conformance scenario.
+- Import non-public entry points of platform packages from project code.
+
+References (under `references/`): `rules.md`, `parallelism.md`, `harness.md`, `conformance.md`.

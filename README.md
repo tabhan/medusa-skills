@@ -10,6 +10,7 @@ knowledge, and an adapter that plugs Medusa into the stack-agnostic SDLC plugin 
 |---|---|
 | `medusa-atlas` CLI + `atlas` skill | `medusa-atlas hook product`, `event product.created`, `route "POST /admin/products"`, `zone ...`, `link ...`, `srcloc ...`: where each workflow, step, hook, event, route, link, zone lives in `node_modules/@medusajs/*` and in your `src/`, with file:line (original `.ts` line and a GitHub permalink for vendor code) |
 | Hooks | route Claude to the atlas and the official Medusa skills before it edits extension-point files; guard destructive database and migration commands; keep the atlas current: a stale-usable index never blocks edits and is rebuilt by one detached background reindex (Stop / SessionStart), while an unusable one (manifest missing or corrupt, schema mismatch, lockfile changed) denies extension edits until `medusa-atlas build`; see [docs/design.md](docs/design.md) 5.8 |
+| `testing` skill | rules, parallelism, isolated e2e harness and conformance (waivers) for Medusa + Payload + Next tests: playwright-bdd seeders, worker namespaces, guard, reference host |
 | `solutions` skill | decision guides verified against Medusa 2.23: extending core flows (hook vs new workflow vs subscriber), links vs relations, importing an external catalog, compensation, integration tests |
 | Project notes | `<project>/.medusa-ai/notes/<slug>.md` (untracked): gotchas, decisions, recipes anchored to workflows, steps, modules, routes, events, subscribers, links or path globs. `medusa-atlas notes`, shown next to atlas hits (`    note: <slug> - <title>`) and injected at session start; see [docs/notes.md](docs/notes.md) |
 | `/aaxis-medusa:notes-migrate` | moves project knowledge out of Claude's auto-memory into notes (classify, confirm, apply); a hook then blocks new project memories |
@@ -95,6 +96,7 @@ under `proposed/`).
 .claude-plugin/        plugin.json, marketplace.json
 skills/atlas/          routing skill for medusa-atlas
 skills/solutions/      SKILL.md + refs/*.md (frontmatter topic + medusa range)
+skills/testing/        SKILL.md + references/*.md (rules, parallelism, harness, conformance)
 agents/architect-gate.md  read-only PLAN-phase gate (SMALL exemption, per-section re-gate)
 commands/setup.md      /aaxis-medusa:setup
 commands/notes-migrate.md  /aaxis-medusa:notes-migrate
