@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse Bash: destructive DB / migration / node_modules guard + atlas gate for shell writes (design 6.5).
+// PreToolUse Bash: destructive DB / migration / node_modules / pattern-kill guard + atlas gate for shell writes (design 6.5).
 // Threat model: accident-proofing. The command line is tokenized into segments (lib/shell.mjs) and every command is
 // judged on its own command word and arguments; the whole string is never regexed.
 import fs from 'node:fs';
@@ -13,6 +13,31 @@ const V = c.OVERRIDE_VAR;
 const MSG_PROT = 'Never modify existing migrations or node_modules/@medusajs from the shell. Generate migrations with `npx medusa db:generate <module>`; extend Medusa via hooks/links/workflows.';
 const MSG_SQL = 'Raw SQL mutations bypass workflows and compensation. Write data via workflows or `medusa exec src/scripts/<x>.ts`. Read-only SELECT is allowed.';
 const MSG_SQL_UNVERIFIED = 'psql input that cannot be verified as read-only (piped, $(...), base64, \\i, COPY ... FROM, pg_restore --clean). Confirm with the human, or use `medusa exec`.';
+
+const msgPatternKill = (project) => `Never kill processes by name, pattern or port (pkill, killall, fuser -k, kill $(pgrep ...), xargs kill fed from pgrep/ps/grep): the developer's live local stack runs the same command lines (medusa develop|start, next dev|start) as the throwaway stacks started in worktrees, so a pattern kill takes it down. Kill only the exact PID or process group you started and recorded (\`kill <pid>\`, \`kill -- -<pgid>\`, \`kill $(cat <pidfile>)\`), after checking \`readlink /proc/<pid>/cwd\` is your own worktree, and never the PIDs in ${posix(path.join(project.root, '.run'))}/*.pid.`;
+const PID_FINDERS = new Set(['pgrep', 'pidof', 'ps', 'grep', 'egrep', 'fgrep', 'awk', 'lsof']);
+const NAME_KILLERS = new Set(['pkill', 'killall', 'killall5']);
+const XARGS_VALUE_FLAGS = ['-I', '-i', '-n', '-L', '-l', '-P', '-s', '-E', '-e', '-d', '-a', '--max-args', '--max-procs', '--max-lines', '--delimiter', '--arg-file', '--replace', '--eof'];
+
+/** Does a substitution inside this segment look up PIDs by name/pattern? */
+const findsPids = (seg) => seg.substSegs.some((s) => PID_FINDERS.has(sh.commandOf(s.words).name));
+/** Is this segment fed, through a pipe chain, by a command that looks up PIDs by name/pattern? */
+const pipedFromFinder = (seg) => { for (let p = seg.pipeFrom, i = 0; p && i < 20; p = p.pipeFrom, i++) if (PID_FINDERS.has(sh.commandOf(p.words).name)) return true; return false; };
+
+/** True for the name killers, fuser -k, kill with a pgrep-style substitution, and xargs kill fed from pgrep/ps/grep. */
+function patternKill(seg, name, args, idx) {
+  if (NAME_KILLERS.has(name)) return true;
+  if (sh.WRAPPERS.has(name) && seg.words.some((w, i) => i > idx && NAME_KILLERS.has(w))) return true;
+  if (name === 'fuser') return args.some((a) => a === '--kill' || (/^-[A-Za-z0-9]+$/.test(a) && a.includes('k')));
+  if (name === 'kill') return args.some((a) => a.includes(sh.SUBST)) && findsPids(seg);
+  if (name === 'xargs') {
+    const cmd = sh.positionals(args, XARGS_VALUE_FLAGS)[0];
+    const c0 = cmd === undefined ? '' : sh.base(cmd);
+    if (NAME_KILLERS.has(c0)) return true;
+    return c0 === 'kill' && pipedFromFinder(seg);
+  }
+  return false;
+}
 
 const SQL_CLIENTS = new Set(['psql', 'pgcli', 'pgsql', 'usql']);
 const SQL_AND_RESTORE = new Set([...SQL_CLIENTS, 'pg_restore']);
@@ -304,6 +329,9 @@ function inspectSegment(seg, dir, ctx, out, depth) {
 
   // --- literal `sh -c "..."` payloads ---
   if (depth < 4) for (const p of sh.shellPayloads(seg.words)) scan(p, dir, ctx, out, depth + 1);
+
+  // --- name- or pattern-based process kills ---
+  if (patternKill(seg, name, args, idx)) out.denies.push({ reason: msgPatternKill(ctx.project) });
 
   // --- database / volumes ---
   const reset = sh.runnerSub(seg.words, ['db:reset', 'db:drop']);

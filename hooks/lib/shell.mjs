@@ -5,8 +5,8 @@ import path from 'node:path';
 
 export const SUBST = '\u0001'; // placeholder left in a word where $(...) / `...` was substituted
 
-/** @typedef {{words:string[], redirs:{op:string,target:string}[], heredocs:string[], herestr:string[], pipeFrom:object|null, subst:boolean, nested:boolean}} Segment */
-const newSeg = (nested) => ({ words: [], redirs: [], heredocs: [], herestr: [], pipeFrom: null, subst: false, nested });
+/** @typedef {{substSegs:object[], words:string[], redirs:{op:string,target:string}[], heredocs:string[], herestr:string[], pipeFrom:object|null, subst:boolean, nested:boolean}} Segment */
+const newSeg = (nested) => ({ words: [], redirs: [], heredocs: [], herestr: [], pipeFrom: null, subst: false, substSegs: [], nested });
 
 function matchParen(s, i) { // s[i] === '(' ; returns index of matching ')' or -1
   let depth = 0, q = '';
@@ -51,9 +51,10 @@ export function parseShell(input, depth = 0, nested = false) {
     nextPipe = sep === '|' && used ? seg : null;
     seg = newSeg(nested);
   };
+  const addInner = (text) => { const sub = parseShell(text, depth + 1, true); inner.push(...sub); seg.substSegs.push(...sub); };
   const subst = (open, close) => { // $( ... ) at src[open]
     const text = src.slice(open + 2, close);
-    if (depth < 4) inner.push(...parseShell(text, depth + 1, true));
+    if (depth < 4) addInner(text);
     word = (word || '') + SUBST; seg.subst = true;
   };
 
@@ -90,14 +91,14 @@ export function parseShell(input, depth = 0, nested = false) {
       for (; j < n && src[j] !== '"'; j++) {
         if (src[j] === '\\' && j + 1 < n) { const nx = src[j + 1]; word += ('$`"\\\n'.includes(nx)) ? (nx === '\n' ? '' : nx) : '\\' + nx; j++; continue; }
         if (src[j] === '$' && src[j + 1] === '(') { const c = matchParen(src, j + 1); if (c > 0) { subst(j, c); j = c; continue; } }
-        if (src[j] === '`') { const e = src.indexOf('`', j + 1); if (e > 0) { if (depth < 4) inner.push(...parseShell(src.slice(j + 1, e), depth + 1, true)); word += SUBST; seg.subst = true; j = e; continue; } }
+        if (src[j] === '`') { const e = src.indexOf('`', j + 1); if (e > 0) { if (depth < 4) addInner(src.slice(j + 1, e)); word += SUBST; seg.subst = true; j = e; continue; } }
         word += src[j];
       }
       i = j; continue;
     }
     if (ch === '$' && src[i + 1] === '(') { const c = matchParen(src, i + 1); if (c > 0) { subst(i, c); i = c; continue; } }
     if ((ch === '<' || ch === '>') && src[i + 1] === '(') { const c = matchParen(src, i + 1); if (c > 0) { subst(i, c); i = c; continue; } }
-    if (ch === '`') { const e = src.indexOf('`', i + 1); if (e > 0) { if (depth < 4) inner.push(...parseShell(src.slice(i + 1, e), depth + 1, true)); word = (word || '') + SUBST; seg.subst = true; i = e; continue; } }
+    if (ch === '`') { const e = src.indexOf('`', i + 1); if (e > 0) { if (depth < 4) addInner(src.slice(i + 1, e)); word = (word || '') + SUBST; seg.subst = true; i = e; continue; } }
     if (ch === '&' && src[i + 1] === '>') {
       endWord(); const op = src[i + 2] === '>' ? '&>>' : '&>'; pending = { op }; i += op.length - 1; continue;
     }

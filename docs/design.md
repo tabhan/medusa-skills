@@ -7,7 +7,7 @@ Status: plan, 2026-11-24. Demo: 2026-11-26 (P0 must land by then). Target valida
 
 Goals
 - Give Claude a fast, file:line-precise index ("atlas") of Medusa extension points in `node_modules/@medusajs/*` and the project's `src/`.
-- Hooks that route Claude to atlas + official Medusa skills/docs MCP before touching extension-point files, and guard destructive DB / migration actions.
+- Hooks that route Claude to atlas + official Medusa skills/docs MCP before touching extension-point files, and guard destructive DB / migration actions and pattern-based process kills.
 - Plug Medusa into the stack-agnostic SDLC plugin `ai-sdlc-c1` via its extension layers (templates + `setup` command), never by forking it.
 - Ship `solutions` know-how not covered by official skills.
 
@@ -249,6 +249,7 @@ Deny (unless ENFORCE=0):
 - `sed -i`/`perl -pi`/redirect `>` targeting `migrations/` or `node_modules/@medusajs` → deny.
 - `rm` under `src/modules/*/migrations` → deny.
 - `medusa db:rollback` → ask (permissionDecision `ask`).
+- Name- or pattern-based process kills → deny (unless ENFORCE=0, then advisory context): `pkill`, `killall` (any form, also behind `sudo|env`, `sh -c`, `xargs`, container wrappers), `fuser` with `-k`/`--kill` (including combined flags such as `-km`), `kill` whose arguments contain a `$(...)`/backtick substitution running `pgrep|pidof|ps|grep|awk|lsof`, and `xargs kill` fed through a pipe chain from one of those. Rationale: the developer's live local stack runs the same command lines (`medusa develop|start`, `next dev|start`) as the throwaway stacks agents start in worktrees, so a pattern kill takes the live stack down. The reason tells the agent to kill only the exact PID or process group it started and recorded, after checking `readlink /proc/<pid>/cwd` is its own worktree, and never the PIDs in the project's `.run/*.pid`. Allowed: `kill <pid>`, `kill -- -<pgid>`, `kill $(cat <pidfile>)`, `cat pids | xargs kill`, and text that only mentions the words (`grep killall f`, `echo pkill`, commit messages), because the command word is parsed, not substrings. Not detected (see 6.0): PIDs gathered into a variable first, scripts that kill internally. `substSegs` on a parsed segment (`lib/shell.mjs`) exposes the commands inside its substitutions for this check.
 Advisory: `medusa db:migrate` while `model_changed` non-empty and no `db:generate` seen this session → context "run db:generate <module> first".
 
 ### 6.6 posttooluse_bash

@@ -259,6 +259,51 @@ test('bash guard: inert outside Medusa project', () => {
   assert.equal(hook('pretooluse_bash', bash(sid(), 'npx medusa db:reset', tmp)).out, null);
 });
 
+// ---------- pattern kills ----------
+const KILL_DENY = [
+  'pkill node', 'pkill -f "medusa develop"', 'pkill -9 -f "next dev"', 'sudo pkill -f medusa', 'killall node', 'killall -9 node', 'killall5',
+  '/usr/bin/pkill -f x', 'cd /tmp && pkill -f "next start"', 'echo done; killall node', 'sh -c "pkill -f medusa"', 'bash -c \'killall node\'',
+  'env FOO=1 pkill node', 'xargs pkill -f', 'docker exec web pkill node',
+  'fuser -k 9000/tcp', 'fuser -km /tmp', 'fuser -v -k 9000/tcp', 'fuser -ak 9000/tcp', 'fuser --kill 9000/tcp', 'sudo fuser -k -n tcp 9000',
+  'kill $(pgrep -f medusa)', 'kill -9 $(pgrep -f "next dev")', 'kill `pgrep -f medusa`', 'kill -9 `pgrep node`', 'kill -TERM "$(pgrep node)"',
+  'kill $(pidof node)', 'kill $(ps aux | grep medusa | awk \'{print $2}\')', 'kill $(lsof -t -i:9000)',
+  'pgrep -f medusa | xargs kill', 'pgrep -f medusa | xargs kill -9', 'ps aux | grep "medusa develop" | awk \'{print $2}\' | xargs kill -9',
+  'ps -ef | grep next | xargs -r kill', 'pgrep node | xargs -n1 kill',
+];
+const KILL_ALLOW = [
+  'kill 1234', 'kill -9 1234', 'kill -TERM 1234 5678', 'kill -- -1234', 'kill -9 -- -1234', 'kill $(cat .run/own.pid)', 'kill -9 $(cat /tmp/wt/backend.pid)',
+  'kill `cat .run/own.pid`', 'cat pids.txt | xargs kill', 'echo 1 2 | xargs kill', 'readlink /proc/1234/cwd',
+  'grep killall file', 'grep -rn pkill src', 'echo pkill', 'echo "never use killall node"', 'cat killall.md', 'ls pkill-notes',
+  'git log --grep pkill', 'git commit -m "docs: never pkill -f medusa; no fuser -k either"', 'git log --oneline',
+  'fuser 9000/tcp', 'fuser -v 9000/tcp', 'fuser -n tcp 9000', 'pgrep -f medusa', 'ps aux | grep medusa', 'kill 1234 && echo $(pgrep -c node)',
+];
+
+test('bash guard: pattern kills are denied with guidance', () => {
+  for (const cmd of KILL_DENY) {
+    const r = hook('pretooluse_bash', bash(sid(), cmd));
+    assert.equal(verdict(r), 'deny', cmd);
+    const why = hso(r).permissionDecisionReason;
+    assert.match(why, /readlink \/proc\/<pid>\/cwd/, cmd);
+    assert.match(why, /\.run\/\*\.pid/, cmd);
+    assert.match(why, /exact PID or process group/, cmd);
+  }
+});
+
+test('bash guard: exact-PID kills and text that merely mentions the words are allowed', () => {
+  for (const cmd of KILL_ALLOW) {
+    const r = hook('pretooluse_bash', bash(sid(), cmd));
+    assert.notEqual(verdict(r), 'deny', cmd);
+    assert.notEqual(verdict(r), 'ask', cmd);
+  }
+});
+
+test('bash guard: pattern kill honours ENFORCE=0 (advisory) and is inert outside a Medusa project', () => {
+  const adv = hook('pretooluse_bash', bash(sid(), 'pkill -f "medusa develop"'), { AAXIS_MEDUSA_ENFORCE: '0' });
+  assert.equal(verdict(adv), 'context');
+  assert.match(hso(adv).additionalContext, /readlink \/proc/);
+  assert.equal(hook('pretooluse_bash', bash(sid(), 'pkill node', tmp)).out, null);
+});
+
 // ---------- posttooluse ----------
 test('posttooluse marks queried for atlas commands (success and exit 5), not for others', () => {
   const stateFile = (s) => path.join(home, '.claude/aaxis-medusa-hook-state', `${s}.json`);
