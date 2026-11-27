@@ -213,3 +213,19 @@ test('every skill-extension and ADR template ships non-empty', () => {
     assert.match(t, /^To revisit when:/m)
   }
 })
+
+test('a project .githooks dir not wired into git config is reported with the command, never run', () => {
+  const dir = project()
+  fs.mkdirSync(path.join(dir, '.githooks'))
+  fs.writeFileSync(path.join(dir, '.githooks', 'pre-commit'), '#!/bin/sh\n')
+  fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n\tbare = false\n')
+  const r = setup(dir, '--no-deps')
+  assert.match(r.out, /! hooks\s+.*git config core\.hooksPath \.githooks/)
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.git', 'config'), 'utf8'), /hooksPath/)
+  fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n\thooksPath = .githooks\n')
+  assert.match(setup(dir, '--no-deps').out, /= hooks\s+ok/)
+})
+
+test('no .githooks dir means no hooks line', () => {
+  assert.doesNotMatch(setup(project(), '--no-deps').out, /hooks /)
+})

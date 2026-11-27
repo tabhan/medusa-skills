@@ -260,6 +260,14 @@ function buildAtlas({ opts, root }) {
   return `! atlas   build exited ${r.status}${hint}: ${tail}. Retry later: medusa-atlas build`
 }
 
+/** A project .githooks/ dir is wired only when git config core.hooksPath points at it; setup reads .git/config, never runs git. */
+function hooksRow(root) {
+  if (!exists(path.join(root, '.githooks'))) return null
+  const cfg = path.join(root, '.git', 'config')
+  const ok = exists(cfg) && /^\s*hooksPath\s*=\s*\.githooks\/?\s*$/m.test(read(cfg))
+  return ['hooks', ok ? 'ok' : '.githooks/ not active; run: git config core.hooksPath .githooks', ok]
+}
+
 // --- status --------------------------------------------------------------------------------------
 
 /** [[area, value, ok]]: what is left to do for this project (read-only). */
@@ -274,6 +282,8 @@ export function statusRows({ root, backend }) {
   rows.push(['notes', n === 0 ? 'ok (none)' : shard ? `ok (${n})` : `${n} not indexed; run: medusa-atlas build --shard notes`, n === 0 || shard])
   const pending = memoryDirs([root, backend]).reduce((a, d) => a + unmigrated(d).length, 0)
   rows.push(['memory', pending ? `${pending} unmigrated; run /aaxis-medusa:notes-migrate` : 'ok', !pending])
+  const hooks = hooksRow(root)
+  if (hooks) rows.push(hooks)
   return rows
 }
 
@@ -316,6 +326,8 @@ export function run(argv) {
   out.push('', `${report.changed} change(s)${opts.dryRun ? ' planned' : ' made'}.`)
   const mem = statusRows({ root, backend }).find((r) => r[0] === 'memory')
   out.push('', `${mem[2] ? '=' : '!'} memory  ${mem[1]}`)
+  const hooks = hooksRow(root)
+  if (hooks) out.push(`${hooks[2] ? '=' : '!'} hooks   ${hooks[1]}`)
   if (opts.deps) out.push('', ...checkDeps({ root, backend }))
   if (opts.atlas) out.push('', buildAtlas({ opts, root }))
   out.push('', 'Review the Proposed ADRs, accept with git mv, and commit the installed files yourself; setup never runs git.')

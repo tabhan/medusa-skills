@@ -18,7 +18,7 @@ Keep output terse.
    refreshes the `[ai-sdlc]` block in CLAUDE.md between the `aaxis-medusa` markers; builds the atlas index with
    `medusa-atlas build` unless `--no-atlas`. Use `--force` only when the user asks to reset their copies to the templates.
 3. Relay every `!` line: a kept file (explain it differs from the template, `--force` replaces it), a CLAUDE.md that
-   already has its own `[ai-sdlc]` block (ask the user to merge `paths.adrs`), a failed atlas build (exit 3: tell the user
+   already has its own `[ai-sdlc]` block (ask the user to merge `paths.adrs`), a `hooks` line (the project has `.githooks/` but git does not use it: ask with AskUserQuestion whether to run `git config core.hooksPath .githooks`, local config only, nothing committed), a failed atlas build (exit 3: tell the user
    to run `npm i -D typescript` in the workspace, then `medusa-atlas build`).
 4. Dependencies (checked, never vendored): the `medusa-dev` and `ecommerce-storefront` plugins from the
    `medusajs/medusa-agent-skills` marketplace, the `medusa-docs` MCP server, and the `ai-sdlc-c1` plugin. For each missing
