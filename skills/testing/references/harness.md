@@ -22,10 +22,15 @@ targets, variables and paths are quoted from there. This file holds the structur
 - Own Postgres databases (one per app, `e2e_*`), created from a baseline template and restored by a fast reset.
 - Own Redis database number or key prefix (`e2e:`), own bucket (`e2e-*`), own search index prefix (`e2e_`).
 - Applications under test run from the repo with env pointing at those resources; nothing is shared with the dev stack.
+- Run modes are exclusive: dev, prod and e2e never run apps together (one claim file, refused with the command that
+  stops the running mode). Their infrastructure may run side by side because the compose projects and ports differ.
 
 ## Configuration
 
-- Values live in `.env.e2e` (git-ignored). `.env.e2e.dist` is committed with placeholders and documents every variable.
+- Three env files only, no `.dist` copies: `.env` (committed, grouped and commented, documents every variable and its
+  type), `.env.local` (git-ignored, per machine) and `.env.e2e` (git-ignored, the e2e overlay: ports, host, prefixes).
+  The e2e chain is `.env` < `.env.e2e`; a value the e2e needs and `.env` cannot hold (ports, hosts) is written into
+  `.env.e2e` by the setup step (`make up ENV=only MODE=e2e`), never typed by hand.
 - One schema defines every variable with prefix validators; loading fails fast with a single message listing every
   problem. No default carries a real host, port or credential.
 - Derived URLs are computed from the validated values, never typed twice.
@@ -52,6 +57,9 @@ exact names. Compose commands always pass the project flag.
   publishable key, a few categories (one empty), a few products, the CMS schema and its service user.
 - Baseline key = hash of lockfile, migrations, schema sources, baseline scripts and the active profile. A matching
   key reuses the template database; a mismatch rebuilds it.
+- Baseline key also covers the search package: an index keeps the analyzers (stop words, stemmer) of the time it was
+  created and the engine never recreates an existing index, so building a baseline deletes the e2e search indexes and
+  synonym sets by exact name; otherwise a reused volume fails the language scenarios while a purged one passes.
 - Reset recreates each database from the template (file-level copy, seconds), flushes only the e2e Redis scope, empties
   only the e2e bucket and index prefix. Per-scenario cleanup is the seeders' own-rows purge, not a reset.
 - Login happens once per worker in global setup and is saved as storage state; tests never log in through the UI
@@ -59,7 +67,8 @@ exact names. Compose commands always pass the project flag.
 
 ## Running
 
-- Run through the project's make targets. Never pipe a run into head or tail (it hides exit codes and truncates
+- Run through the project's make verbs (`make test SUITE=e2e` or `SUITE=conformance`, options such as `TAG`, `WORKERS`
+  on the command line; the names are the project docs' to state). Never pipe a run into head or tail (it hides exit codes and truncates
   traces). Never run Playwright directly without the guard token.
 - Debug loop: one worker, stop on first failure, skip passed features through the saved debug state, then a full
   non-debug run to finish.
