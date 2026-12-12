@@ -52,7 +52,10 @@ say so and judge from `node_modules/@medusajs/*/AGENTS.md` and `src/`. A stale i
      risk.
    - Version facts (hook input shape, event name) come from the installed package: `<cli> version`, `<cli> version
      applies <ref>`.
-4. Root cause: a defect plan without a root cause (evidence + layer), or whose change lands in another layer without a
+4. Core logic + configuration (`refs/config-driven-design.md`): a client requirement translated into a code branch,
+   a mode/environment/client-name check or a per-variant copy where a config value or data row would do is a risk; so is
+   the reverse, a new setting with one known value, no owner, or logic encoded in config (the ref's Limits).
+5. Root cause: a defect plan without a root cause (evidence + layer), or whose change lands in another layer without a
    user-approved workaround label, is a blocker.
 
 ## Output
