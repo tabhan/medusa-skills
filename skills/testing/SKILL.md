@@ -3,7 +3,7 @@ name: testing
 description: >-
   Testing rules for Medusa + Payload + Next platforms. USE WHENEVER writing, reviewing or running unit, integration or
   e2e tests: playwright-bdd features, steps and seeders (@seed tags), conformance scenarios and project waivers, the
-  isolated e2e environment (own compose project, databases, bucket, guard), medusaIntegrationTestRunner naming, and
+  e2e as a config-selected mode (own compose project = own container set, same data names, mode guard), medusaIntegrationTestRunner naming, and
   flaky or parallel-only failures (shared state, eventual consistency, shared cookies), and the review and
   verification budget (review rounds, verifiers, e2e environments, model choice).
 ---
@@ -36,8 +36,9 @@ the mechanics from the project's own config and apply only the authoring rules.
 | Passes alone, fails in the full run? | Shared-state race: key-scope, upsert, own-rows purge, simulate, named lock, `@serial` last | parallelism.md |
 | Image variants, revalidation or search not there yet? | Eventual consistency: poll with a named ceiling, never sleep once | parallelism.md |
 | How many workers, debug run? | Computed from cpus and ram, overridable; debug forces 1 | parallelism.md |
-| Where do tests run? | Only the e2e compose project, `e2e_*` databases, guard exit 3 on any mismatch | harness.md |
-| Integration test database? | `e2e_int_*` name, DB settings from the e2e env file | harness.md |
+| Where do tests run? | e2e mode: own compose project (container set), same data names, ports, URLs as dev; never with another mode | harness.md |
+| Stop or purge? | `down` stops the current mode only; purge only its volumes; dev purge needs confirmation | harness.md |
+| Integration test database? | `e2e_int_*` throwaway name on the e2e Postgres | harness.md |
 | Config option added or changed? | Coverage matrix rows and a test per supported value | conformance.md |
 | Invariant vs option vs default? | Read capabilities, never hard-code a default; green under every profile | conformance.md |
 | Project must skip a conformance scenario? | Waiver with id, reason, owner, expiry in `conformance.yml` | conformance.md |
@@ -56,11 +57,12 @@ Reviews, verifiers and e2e environments cost wall time and tokens; spend them wh
 
 ## Never
 
-- Run tests against the dev stack, or point any connection at a non-`e2e` resource.
-- `docker compose down` without the e2e project flag, or delete by wildcard; destructive commands take exact names
-  from the e2e env file after verifying the prefix.
-- Commit environment-specific values (hosts, ports, credentials). The env file is git-ignored; a dist file holds
-  placeholders; config fails fast listing every problem.
+- Run tests against the dev container set, or start e2e while another mode runs.
+- Rename databases, Redis prefixes, buckets or index prefixes per mode; isolate by compose project.
+- Compose commands without the current mode's project flag, or delete by wildcard; purge dev data without
+  explicit confirmation.
+- Commit environment-specific values (hosts, ports, credentials). Machine values live in git-ignored env files;
+  the committed `.env` holds placeholders; config fails fast listing every problem.
 - Put project names, data or assets in platform tests.
 - Assert on an unfiltered list or require a collection to be empty (pages, media, products), with or without a lock.
 - Wait for a cron or scheduler tick; run the job's entry point instead.

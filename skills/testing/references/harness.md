@@ -14,23 +14,33 @@ targets, variables and paths are quoted from there. This file holds the structur
 | E2e environment docs / scripts | Compose project, guard, baseline, reset, make targets |
 | This skill | Judgment calls and the shape of the harness |
 
+Configuration over code applies to the whole harness: `aaxis-medusa:solutions` `refs/config-driven-design.md`.
+
+## e2e is a mode
+
+- e2e is an ordinary mode selected by configuration (an env overlay file): same source, same compose file and
+  service definitions, same URLs and ports as dev and prod, apps built and started by the same recipes. No e2e
+  compose file, port plan, proxy container or start code of its own; code never branches on the mode.
+- Which apps run (the platform's reference apps or a project's apps) is a config switch in the env files.
+
 ## Isolation
 
-- Own compose project whose name must start with `e2e-`; no fixed container names; every published port from env;
-  named volumes scoped to the project. It contains Postgres, Redis, S3-compatible storage, an edge proxy, and an
-  optional search service.
-- Own Postgres databases (one per app, `e2e_*`), created from a baseline template and restored by a fast reset.
-- Own Redis database number or key prefix (`e2e:`), own bucket (`e2e-*`), own search index prefix (`e2e_`).
-- Applications under test run from the repo with env pointing at those resources; nothing is shared with the dev stack.
-- Run modes are exclusive: dev, prod and e2e never run apps together (one claim file, refused with the command that
-  stops the running mode). Their infrastructure may run side by side because the compose projects and ports differ.
+- Isolation is a separate container set: the e2e overlay sets another compose project name (from config, e.g. a
+  prefix such as `e2e-<project>`), so e2e has its own Postgres, Redis, bucket emulator, search, volumes and network.
+  Container and volume names derive only from the project name.
+- Data names are the dev ones in every mode: database names, Redis db and key prefix, bucket, index prefix. Isolation
+  is by container set, not by renaming. Preferred over renamed databases in a shared container: no per-mode name
+  logic, purge per mode can never reach the other mode's data, and the guard compares no names.
+- Consequence: modes never run together (shared ports and URLs). dev, prod and e2e claim one run mode; another mode
+  running is refused with the command that stops it. A project may give e2e its own ports and domains to run both
+  at once; possible, not recommended.
 
 ## Configuration
 
 - Three env files only, no `.dist` copies: `.env` (committed, grouped and commented, documents every variable and its
-  type), `.env.local` (git-ignored, per machine) and `.env.e2e` (git-ignored, the e2e overlay: ports, host, prefixes).
-  The e2e chain is `.env` < `.env.e2e`; a value the e2e needs and `.env` cannot hold (ports, hosts) is written into
-  `.env.e2e` by the setup step (`make up ENV=only MODE=e2e`), never typed by hand.
+  type), `.env.local` (git-ignored, per machine) and `.env.e2e` (git-ignored, the e2e overlay). The overlay holds only
+  what makes the stack a second one: the compose project name, the app set, mode switches and keys the baseline
+  issues; no port, no data name. It is written by the setup step (`make up ENV=only MODE=e2e`), never typed by hand.
 - One schema defines every variable with prefix validators; loading fails fast with a single message listing every
   problem. No default carries a real host, port or credential.
 - Derived URLs are computed from the validated values, never typed twice.
@@ -38,18 +48,22 @@ targets, variables and paths are quoted from there. This file holds the structur
 ## Guard
 
 A guard script runs before every start, reset, baseline and test run, and prints a guard token that the Playwright
-config requires. It checks that each connection (Postgres hosts and database names, Redis db or prefix, bucket,
-search prefix, compose project, ports not owned by the dev stack) targets an e2e-prefixed resource, and, for
-conformance runs, audits the effective environment of the apps actually started.
+config requires. Since data names are shared, it checks only the container set: no other mode is running, the
+configured compose project is the e2e one (its configured prefix), and the containers on the service ports belong to
+that project. For conformance runs it also audits the effective environment of the apps actually started.
 
 | Exit | Meaning |
 |---|---|
 | 0 | Safe |
 | 1 | Configuration invalid or missing |
-| 3 | Guard refused: something targets a non-e2e resource; nothing runs |
+| 3 | Guard refused: another mode runs, the project is not the e2e one, or a foreign container holds a port; nothing runs |
 
-Destructive commands (drop, reset, volume removal) take names from the env file, verify the prefix again and act on
-exact names. Compose commands always pass the project flag.
+## Stop and purge
+
+- Every command acts on the current mode's compose project only; compose commands always pass the project flag.
+- `down` stops (keeps containers and data). Purge (`down` with a purge flag) removes only that project's volumes;
+  purging the dev project's data requires explicit confirmation. A purge of e2e never touches dev volumes, and back.
+- Never delete by wildcard; destructive commands act on exact names from the configuration.
 
 ## Baseline and reset
 
@@ -60,8 +74,8 @@ exact names. Compose commands always pass the project flag.
 - Baseline key also covers the search package: an index keeps the analyzers (stop words, stemmer) of the time it was
   created and the engine never recreates an existing index, so building a baseline deletes the e2e search indexes and
   synonym sets by exact name; otherwise a reused volume fails the language scenarios while a purged one passes.
-- Reset recreates each database from the template (file-level copy, seconds), flushes only the e2e Redis scope, empties
-  only the e2e bucket and index prefix. Per-scenario cleanup is the seeders' own-rows purge, not a reset.
+- Reset recreates each database from the template (file-level copy, seconds), flushes the e2e Redis, empties the e2e
+  bucket and indexes: all inside the e2e container set. Per-scenario cleanup is the seeders' own-rows purge, not a reset.
 - Login happens once per worker in global setup and is saved as storage state; tests never log in through the UI
   except in the scenarios about login.
 
@@ -81,8 +95,10 @@ exact names. Compose commands always pass the project flag.
 ## Integration tests
 
 - `medusaIntegrationTestRunner` with `cwd` set to the reference backend, `dbName` of the form
-  `e2e_int_<package>_<JEST_WORKER_ID>`, DB host, port and credentials read from the e2e env file, and `jest.setTimeout`
+  `e2e_int_<package>_<JEST_WORKER_ID>`, DB host, port and credentials from the e2e chain (the e2e
+  Postgres, the dev port), and `jest.setTimeout`
   set generously. Wait for subscribers and workflows before asserting.
 - Payload-level tests use `getPayload` against a throwaway `e2e_int_cms_<pid>` database that the test helper creates
-  and drops on the e2e Postgres. The name prefix is what lets the guard accept it.
+  and drops on the e2e Postgres. The `e2e_int_` prefix still applies: it marks
+  throwaway databases that the helper may create and drop (asserted before use), apart from the app databases.
 - Unit tests need no environment and never touch it.
