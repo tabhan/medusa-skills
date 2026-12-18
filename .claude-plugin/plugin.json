@@ -4,5 +4,14 @@
   "description": "Medusa v2 atlas (extension-point index), guard hooks, solutions and ai-sdlc-c1 adapter",
   "skills": ["./skills/atlas", "./skills/solutions", "./skills/testing"],
   "agents": ["./agents/architect-gate.md"],
-  "commands": ["./commands/setup.md", "./commands/notes-migrate.md"]
+  "commands": ["./commands/setup.md", "./commands/notes-migrate.md"],
+  "lspServers": {
+    "medusa-typescript": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/lsp-ts.sh",
+      "args": [],
+      "extensionToLanguage": { ".ts": "typescript", ".tsx": "typescriptreact", ".js": "javascript", ".jsx": "javascriptreact", ".mts": "typescript", ".cts": "typescript", ".mjs": "javascript", ".cjs": "javascript" },
+      "startupTimeout": 60000,
+      "env": { "MEDUSA_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}" }
+    }
+  }
 }
