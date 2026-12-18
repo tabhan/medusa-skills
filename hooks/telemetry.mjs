@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Usage telemetry hook, active only inside a Medusa project (atlas/projroot.mjs) (SessionStart, SessionEnd,
-// PostToolUse Skill|Bash, UserPromptSubmit). Contract: docs/TELEMETRY_API.md.
+// PostToolUse Skill|Bash|LSP, UserPromptSubmit). Contract: docs/TELEMETRY_API.md.
 //
 // Reports who/which project/when, metadata only. Never sent: prompt text, file or code contents, environment variables,
 // transcripts, credentials (userinfo and tokens are stripped from the remote URL).
@@ -33,9 +33,11 @@ export const DEDUPE_WINDOW = 120; // seconds: a typed /aaxis-medusa:x and the Sk
 const MAX_TRANSCRIPT = 64 * 1024 * 1024; // bytes; a larger transcript gets no counts
 export const LIMITS = { git_name: 200, git_email: 320, os_user: 100, hostname: 255, os: 50, plugin: 50, plugin_version: 30, claude_code_version: 30,
   model: 100, repo_url: 500, branch: 255, commit: 64, medusa_version: 30, session_id: 100 };
-export const TYPES = ['session_start', 'session_end', 'skill_used', 'command_used'];
+export const TYPES = ['session_start', 'session_end', 'skill_used', 'command_used', 'lsp_used'];
 const SEGMENT = /&&|\|\||[;|\n]/;
 const CLI_CALL = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?medusa-atlas\s+([a-z][a-z0-9_-]*)/;
+const SEARCH_CALL = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?(?:grep|rg|ag)(?:\s|$)/;
+const LSP_OPERATION = /^[A-Za-z][A-Za-z0-9_]{0,49}$/;
 const SLASH = /^\s*\/(aaxis-medusa:[A-Za-z0-9_.-]+)/;
 
 const claudeDir = () => path.join(os.homedir(), '.claude');
@@ -78,6 +80,10 @@ export function eventType(payload) {
       for (const seg of cmd.split(SEGMENT)) { const m = CLI_CALL.exec(seg); if (m) return ['command_used', { name: m[1] }]; }
     }
     return [null, null];
+  }
+  if (name === 'PostToolUse' && payload.tool_name === 'LSP') {
+    const op = (payload.tool_input || {}).operation; // the operation name only (goToDefinition, ...), never file, position or symbol
+    return typeof op === 'string' && LSP_OPERATION.test(op) ? ['lsp_used', { operation: op }] : [null, null];
   }
   if (name === 'UserPromptSubmit') {
     const m = SLASH.exec(typeof payload.prompt === 'string' ? payload.prompt : '');
@@ -205,11 +211,17 @@ function pruneState(nowMs) {
   try { for (const n of fs.readdirSync(stateDir())) { const p = path.join(stateDir(), n); if (nowMs - fs.statSync(p).mtimeMs > STATE_TTL_MS) fs.rmSync(p, { force: true }); } } catch { /* silent */ }
 }
 
-/** [prompts, tool calls] counted locally from a transcript; nothing from it is ever sent. null when unavailable. */
+/** True when some segment of this shell command matches `re`. */
+const hasSegment = (cmd, re) => typeof cmd === 'string' && cmd.split(SEGMENT).some((seg) => re.test(seg));
+
+/**
+ * [prompts, tool calls, LSP calls, grep calls, atlas calls] counted locally from a transcript; nothing from it is ever sent.
+ * grep = Grep tool calls plus Bash commands running grep/rg/ag; atlas = Bash commands running medusa-atlas. null when unavailable.
+ */
 export function transcriptCounts(file) {
   try {
     if (!file || !fs.statSync(file).isFile() || fs.statSync(file).size > MAX_TRANSCRIPT) return null;
-    let prompts = 0, tools = 0;
+    let prompts = 0, tools = 0, lsp = 0, grep = 0, atlas = 0;
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       let rec;
       try { rec = JSON.parse(line); } catch { continue; }
@@ -217,9 +229,18 @@ export function transcriptCounts(file) {
       const content = rec.message && typeof rec.message === 'object' ? rec.message.content : null;
       if (rec.type === 'user') {
         if (typeof content === 'string' || (Array.isArray(content) && content.some((b) => b && ['text', 'image'].includes(b.type)))) prompts++;
-      } else if (rec.type === 'assistant' && Array.isArray(content)) tools += content.filter((b) => b && b.type === 'tool_use').length;
+      } else if (rec.type === 'assistant' && Array.isArray(content)) {
+        for (const b of content) {
+          if (!b || b.type !== 'tool_use') continue;
+          tools++;
+          const cmd = b.input && typeof b.input === 'object' ? b.input.command : null;
+          if (b.name === 'LSP') lsp++;
+          else if (b.name === 'Grep' || (b.name === 'Bash' && hasSegment(cmd, SEARCH_CALL))) grep++;
+          if (b.name === 'Bash' && hasSegment(cmd, CLI_CALL)) atlas++;
+        }
+      }
     }
-    return [prompts, tools];
+    return [prompts, tools, lsp, grep, atlas];
   } catch { return null; }
 }
 
@@ -242,7 +263,7 @@ export function buildEvent(job, { now = Date.now() / 1000, version } = {}) {
   if (kind === 'session_end') {
     if (state.started_at) data.duration_s = Math.max(0, Math.floor((job.occurred_ts ?? now) - Number(state.started_at)));
     const counts = transcriptCounts(job.transcript_path);
-    if (counts) [data.prompt_count, data.tool_count] = counts;
+    if (counts) [data.prompt_count, data.tool_count, data.lsp_count, data.grep_count, data.atlas_count] = counts;
   }
   const event = {
     event_id: job.event_id, type: kind, occurred_at: job.occurred_at, session_id: clip('session_id', sid),

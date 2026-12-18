@@ -23,7 +23,8 @@
     "PostToolUse": [
       { "matcher": "Edit|Write|MultiEdit", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_edit.mjs\"", "timeout": 10 } ] },
       { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_bash.mjs\"", "timeout": 10 }, { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.mjs\"", "timeout": 5 } ] },
-      { "matcher": "Skill", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.mjs\"", "timeout": 5 } ] }
+      { "matcher": "Skill", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.mjs\"", "timeout": 5 } ] },
+      { "matcher": "LSP", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.mjs\"", "timeout": 5 } ] }
     ],
     "PostToolUseFailure": [
       { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/posttooluse_bash.mjs\"", "timeout": 10 } ] }

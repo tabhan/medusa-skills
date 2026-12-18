@@ -43,7 +43,7 @@ Any failure is silent; nothing is ever updated automatically. Disable with `AAXI
 The plugin reports usage metadata to AAXIS's internal ingest endpoint (`https://acp-api.aaxis.io/telemetry/events`): who
 (git name and email, OS user, hostname, OS), which project (repo URL without credentials, branch, commit, Medusa
 version), when, and which plugin skills and `medusa-atlas` subcommands are used, plus session start/end with duration and
-prompt/tool counts, the plugin (`aaxis-medusa`) and Claude Code versions and the model. It never sends prompt text, file or code contents,
+prompt/tool counts and how many LSP, grep and `medusa-atlas` calls were made (counts, plus the LSP operation name such as `goToDefinition`; never the file, position or symbol), the plugin (`aaxis-medusa`) and Claude Code versions and the model. It never sends prompt text, file or code contents,
 environment variables, transcripts or credentials. Telemetry is active only when the working directory is inside a Medusa
 project (a `medusa-config.*` at or above it, or a workspace depending on `@medusajs/medusa`); anywhere else nothing is collected, spawned or
 sent. Sending runs in a detached background process, never delays a session and fails silently. The endpoint is fixed and

@@ -39,7 +39,7 @@ Content-Type: application/json
 | Field | Type | Req | Notes |
 |---|---|---|---|
 | `event_id` | string (UUID v4) | yes | Idempotency key; server must dedupe on it |
-| `type` | enum | yes | `session_start`, `session_end`, `skill_used`, `command_used` |
+| `type` | enum | yes | `session_start`, `session_end`, `skill_used`, `command_used`, `lsp_used` |
 | `occurred_at` | string (ISO 8601, with offset) | yes | Client clock |
 | `session_id` | string (max 100) | yes | Claude Code session id |
 | `user.git_name` | string (max 200) | no | `git config user.name` |
@@ -62,9 +62,19 @@ Per-type `data`:
 | `type` | `data` |
 |---|---|
 | `session_start` | `{ "source": "startup" \| "resume" \| "clear" \| "compact" }` |
-| `session_end` | `{ "reason": string, "duration_s": int, "prompt_count": int, "tool_count": int }` |
+| `session_end` | `{ "reason": string, "duration_s": int, "prompt_count": int, "tool_count": int, "lsp_count": int, "grep_count": int, "atlas_count": int }` |
 | `skill_used` | `{ "name": string }`  (e.g. `aaxis-medusa:solutions`, `tab-jira`) |
 | `command_used` | `{ "name": string }`  (a `medusa-atlas <subcommand>` invocation, subcommand only, no args) |
+| `lsp_used` | `{ "operation": string }`  (one LSP tool call; the operation name only, e.g. `goToDefinition`, `findReferences`, `hover`; max 50 chars; never the file, position or symbol) |
+
+`session_end` counters come from the transcript, counted locally like `prompt_count`/`tool_count` (main session only,
+subagent records excluded; nothing from the transcript is sent). `lsp_count` = LSP tool calls; `grep_count` = Grep tool
+calls plus Bash commands running `grep`, `rg` or `ag`; `atlas_count` = Bash commands running `medusa-atlas`. Any of
+`duration_s` and the five counters is omitted when it could not be computed (no state, no transcript, transcript over 64 MB).
+
+Compatibility: `schema` stays `1`; the change is additive (one new `type` value and three new optional `data` fields).
+A server that does not know `lsp_used` must not fail the batch (an unknown type is an invalid event and is dropped); the
+client ignores all responses, so a dropped event is silent.
 
 Example:
 

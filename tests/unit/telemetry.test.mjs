@@ -50,6 +50,17 @@ test('event mapping: sessions, skills (typed and tool), medusa-atlas commands (s
   assert.deepEqual(T.eventType({ hook_event_name: 'Stop' }), [null, null]);
 });
 
+test('lsp_used: the operation name only; never file, position or symbol; anything odd is ignored', () => {
+  const lsp = (tool_input) => T.eventType({ hook_event_name: 'PostToolUse', tool_name: 'LSP', tool_input });
+  assert.ok(T.TYPES.includes('lsp_used'));
+  assert.deepEqual(lsp({ operation: 'goToDefinition', filePath: '/secret/path.ts', line: 3, character: 4 }), ['lsp_used', { operation: 'goToDefinition' }]);
+  assert.deepEqual(lsp({ operation: 'findReferences' }), ['lsp_used', { operation: 'findReferences' }]);
+  for (const bad of [{}, { operation: '' }, { operation: 'rm -rf /' }, { operation: 'a'.repeat(51) }, { operation: 5 }, null]) assert.deepEqual(lsp(bad), [null, null], JSON.stringify(bad));
+  const job = T.buildJob({ hook_event_name: 'PostToolUse', tool_name: 'LSP', session_id: 's', cwd: '/w', tool_input: { operation: 'hover', filePath: '/secret/path.ts' }, tool_response: 'SYMBOLNAME' }, 1_800_000_000);
+  assert.deepEqual(job.data, { operation: 'hover' });
+  assert.ok(!/secret|SYMBOLNAME/.test(JSON.stringify(job)));
+});
+
 test('job carries only the whitelisted fields; prompt text and tool input never leave the hook', () => {
   const job = T.buildJob({ hook_event_name: 'UserPromptSubmit', session_id: 's', cwd: '/w', prompt: '/aaxis-medusa:setup TOPSECRET', tool_input: { command: 'TOPSECRET' }, transcript_path: '/t.jsonl', model: { id: 'm' } }, 1_800_000_000);
   assert.deepEqual(Object.keys(job).sort(), ['agent_id', 'cwd', 'data', 'event_id', 'model', 'occurred_at', 'occurred_ts', 'session_id', 'transcript_path', 'type']);
@@ -124,9 +135,30 @@ test('session_end: duration from the stored start, prompt/tool counts from the t
     { type: 'user', message: { content: [{ type: 'tool_result' }] } }, { type: 'user', isMeta: true, message: { content: 'meta' } }, { type: 'user', message: { content: [{ type: 'text', text: 'again' }] } },
   ].map((r) => JSON.stringify(r)).join('\n') + '\nnot json\n');
   const ev = T.buildEvent(T.buildJob({ hook_event_name: 'SessionEnd', session_id: 'sess-1', cwd: backend, reason: 'logout', transcript_path: tr }, 1090), {});
-  assert.deepEqual(ev.data, { reason: 'logout', duration_s: 90, prompt_count: 2, tool_count: 2 });
+  assert.deepEqual(ev.data, { reason: 'logout', duration_s: 90, prompt_count: 2, tool_count: 2, lsp_count: 0, grep_count: 0, atlas_count: 0 });
   assert.ok(!JSON.stringify(ev).includes('PRIVATE'));
   assert.ok(!fs.existsSync(path.join(h, '.claude/aaxis-medusa-telemetry/sess-1.json')));
+});
+
+test('session_end counts LSP, grep (Grep tool, grep/rg/ag in Bash) and atlas calls from the transcript; null when not computed', () => {
+  const h = home();
+  const { backend } = medusaRepo();
+  const tu = (name, input = {}) => ({ type: 'tool_use', name, input });
+  const rec = (...blocks) => ({ type: 'assistant', message: { content: blocks } });
+  const tr = path.join(h, 'c.jsonl');
+  fs.writeFileSync(tr, [
+    { type: 'user', message: { content: 'p' } },
+    rec(tu('LSP', { operation: 'hover' }), tu('Grep', { pattern: 'SECRETSYM' }), tu('Read')),
+    rec(tu('Bash', { command: 'cd x && rg -n SECRETSYM src' }), tu('Bash', { command: 'FOO=1 grep -r a . | head' }), tu('Bash', { command: 'echo grep' }), tu('Bash', { command: 'ls | ag foo' })),
+    rec(tu('Bash', { command: 'medusa-atlas search product && git status' }), tu('Bash', { command: '/p/bin/medusa-atlas hook x; grep y z' })),
+    { ...rec(tu('LSP'), tu('Grep')), isSidechain: true },
+  ].map((r) => JSON.stringify(r)).join('\n'));
+  assert.deepEqual(T.transcriptCounts(tr), [1, 9, 1, 5, 2]);
+  const ev = T.buildEvent(T.buildJob({ hook_event_name: 'SessionEnd', session_id: 'c1', cwd: backend, reason: 'other', transcript_path: tr }, 1090), {});
+  assert.equal(ev.data.lsp_count, 1); assert.equal(ev.data.grep_count, 5); assert.equal(ev.data.atlas_count, 2);
+  assert.ok(!JSON.stringify(ev).includes('SECRETSYM'));
+  const none = T.buildEvent(T.buildJob({ hook_event_name: 'SessionEnd', session_id: 'c2', cwd: backend, reason: 'other', transcript_path: path.join(h, 'missing.jsonl') }, 1090), {});
+  for (const k of ['prompt_count', 'tool_count', 'lsp_count', 'grep_count', 'atlas_count']) assert.ok(!(k in none.data), k);
 });
 
 test('send: posts one schema-1 event; every failure is swallowed (poster throws, bad job, no session)', async () => {
