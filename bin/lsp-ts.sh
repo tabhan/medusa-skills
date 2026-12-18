@@ -31,19 +31,13 @@ if [ "$major" -lt "$MIN_NODE" ]; then
   export PATH="$best:$PATH"
 fi
 
-# Server: project install, plugin data dir install, PATH. An nvm global of any version is only the last resort.
+# Server: project install, plugin data dir install, PATH. Never the nvm global of a particular Node version.
 server=""
 for c in "$PROJ/node_modules/.bin/typescript-language-server" \
          "${CLAUDE_PLUGIN_DATA:+$CLAUDE_PLUGIN_DATA/node_modules/.bin/typescript-language-server}"; do
   if [ -n "$c" ] && [ -x "$c" ]; then server="$c"; break; fi
 done
 [ -n "$server" ] || server="$(command -v typescript-language-server 2>/dev/null)"
-# Last resort: a global install under any nvm Node version (the user switches versions often); it runs on the Node chosen above.
-if [ -z "$server" ]; then
-  while IFS= read -r c; do
-    if [ -x "$c/typescript-language-server" ]; then server="$c/typescript-language-server"; break; fi
-  done < <(printf '%s\n' "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin | sort -V -r)
-fi
 [ -n "$server" ] || fail "typescript-language-server not found (project node_modules, plugin data dir, PATH). Install: npm i -g typescript-language-server typescript"
 
 # tsserver typings cache stays with the project's other generated state (only where .medusa-ai/ already exists)
