@@ -83,11 +83,15 @@ Three tools, three questions; pick by the question, not by habit.
 
 - Locations: the atlas index lives in `<root>/.medusa-ai/atlas`; the plugin's TypeScript language server keeps its state
   (typings cache, `wrapper.log` when it cannot start) in `<root>/.medusa-ai/lsp/`. Both are git-ignored.
-- The plugin declares the server (`lspServers.medusa-typescript`, `.ts .tsx .js .jsx .mts .cts .mjs .cjs`) but does not
-  install it. Prerequisite, once per machine: `npm i -g typescript-language-server typescript`. The wrapper
-  (`bin/lsp-ts.sh`) looks in the project `node_modules/.bin`, then the plugin data dir, then PATH, and runs it under
-  Node >= 22 (the newest nvm install when the current node is older), so switching Node versions does not break it.
-  If it cannot start, read `<root>/.medusa-ai/lsp/wrapper.log`.
+- The plugin declares the server (`lspServers.medusa-typescript`, `.ts .tsx .js .jsx .mts .cts .mjs .cjs`). A
+  SessionStart hook installs `typescript-language-server` and `typescript` into the plugin data dir in the background
+  (first start needs network). The wrapper (`bin/lsp-ts.sh`) looks in the project `node_modules/.bin`, then the plugin
+  data dir, then PATH, and runs it under Node >= 22 (the newest nvm install when the current node is older). If it cannot
+  start, read `<root>/.medusa-ai/lsp/wrapper.log`.
+- Git worktrees: `.medusa-ai/` is git-ignored, so a new worktree has no atlas index and no LSP state. In each worktree,
+  install dependencies with the project's package manager (for example `pnpm install`), then run `medusa-atlas build`.
+  Do not copy another checkout's `.medusa-ai/`: the index is tied to that checkout's lockfile and paths. The LSP state
+  is created per root in `<root>/.medusa-ai/lsp/`. Start Claude inside the worktree so the project root resolves to it.
 - Rebuild the atlas after `npm install` (`medusa-atlas build`); the LSP needs no build.
 - Disable the official `typescript-lsp@claude-plugins-official` plugin: two language servers registered for `.ts` have
   undefined precedence, so either could answer.

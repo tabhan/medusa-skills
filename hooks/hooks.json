@@ -2,6 +2,7 @@
   "hooks": {
     "SessionStart": [
       { "matcher": "startup|resume|compact|clear", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionstart.mjs\"", "timeout": 10 } ] },
+      { "matcher": "startup", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionstart_lsp_install.mjs\"", "timeout": 5 } ] },
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.mjs\"", "timeout": 5 } ] }
     ],
     "SessionEnd": [

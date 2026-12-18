@@ -22,8 +22,8 @@ knowledge, and an adapter that plugs Medusa into the stack-agnostic SDLC plugin 
 
 Atlas answers what exists (hooks, events, routes, workflows), the LSP tool answers exact definitions, references and types
 of a known symbol, grep answers text and config. The plugin declares a TypeScript/JavaScript language server
-(`lspServers.medusa-typescript`, wrapper `bin/lsp-ts.sh`) but does not install it: run
-`npm i -g typescript-language-server typescript` once, and disable the official `typescript-lsp@claude-plugins-official`
+(`lspServers.medusa-typescript`, wrapper `bin/lsp-ts.sh`) and installs it into the plugin data dir
+in the background on session start (first start needs network), and you should disable the official `typescript-lsp@claude-plugins-official`
 plugin (two servers for `.ts` have undefined precedence). The wrapper finds the server in the project `node_modules/.bin`,
 the plugin data dir or PATH, and runs it under Node >= 22 (the newest nvm install when the current node is older); LSP state
 lives in `<root>/.medusa-ai/lsp/`, a startup failure is one line in its `wrapper.log`. Hooks run under the `node` on PATH:
