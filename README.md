@@ -18,6 +18,17 @@ knowledge, and an adapter that plugs Medusa into the stack-agnostic SDLC plugin 
 | `medusa-atlas version [diff\|applies]` | installed Medusa version, what changed since the atlas index / last session, and which solutions refs, skill-extension rules and notes apply (`medusa:` ranges); see [docs/VERSIONING.md](docs/VERSIONING.md). SessionStart prints one line when the version changed |
 | `/aaxis-medusa:setup` | installs the SDLC adapter files into your project and builds the atlas |
 
+## Atlas, LSP and grep
+
+Atlas answers what exists (hooks, events, routes, workflows), the LSP tool answers exact definitions, references and types
+of a known symbol, grep answers text and config. The plugin declares a TypeScript/JavaScript language server
+(`lspServers.medusa-typescript`, wrapper `bin/lsp-ts.sh`) but does not install it: run
+`npm i -g typescript-language-server typescript` once, and disable the official `typescript-lsp@claude-plugins-official`
+plugin (two servers for `.ts` have undefined precedence). The wrapper finds the server in the project `node_modules/.bin`,
+the plugin data dir or PATH, and runs it under Node >= 22 (the newest nvm install when the current node is older); LSP state
+lives in `<root>/.medusa-ai/lsp/`, a startup failure is one line in its `wrapper.log`. Hooks run under the `node` on PATH:
+keep it at Node >= 22 (`engines`). Details: `skills/atlas/SKILL.md`.
+
 ## Plugin update notice and usage telemetry
 
 **Update notice.** The SessionStart hook never touches the network. It compares the installed version with the marketplace

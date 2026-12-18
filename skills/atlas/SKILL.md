@@ -71,6 +71,29 @@ pointer, not a contract: read the code before relying on an input shape. Project
 - Investigation counts: run atlas before reading `node_modules/@medusajs`, not only before editing. Subagents get this
   reminder from the SubagentStart hook.
 
+## Atlas, LSP and grep
+
+Three tools, three questions; pick by the question, not by habit.
+
+| Question | Tool |
+|----------|------|
+| What exists: which hook, event, route, workflow, step, subscriber, link, module in the installed Medusa and this project? | `medusa-atlas search <term>` (or the specific subcommand) |
+| Where exactly is this known symbol defined, who references or calls it, what is its type? | the `LSP` tool (goToDefinition, findReferences, hover, workspaceSymbol, incomingCalls) |
+| Where does this text, string, comment or config key occur? | grep |
+
+- Locations: the atlas index lives in `<root>/.medusa-ai/atlas`; the plugin's TypeScript language server keeps its state
+  (typings cache, `wrapper.log` when it cannot start) in `<root>/.medusa-ai/lsp/`. Both are git-ignored.
+- The plugin declares the server (`lspServers.medusa-typescript`, `.ts .tsx .js .jsx .mts .cts .mjs .cjs`) but does not
+  install it. Prerequisite, once per machine: `npm i -g typescript-language-server typescript`. The wrapper
+  (`bin/lsp-ts.sh`) looks in the project `node_modules/.bin`, then the plugin data dir, then PATH, and runs it under
+  Node >= 22 (the newest nvm install when the current node is older), so switching Node versions does not break it.
+  If it cannot start, read `<root>/.medusa-ai/lsp/wrapper.log`.
+- Rebuild the atlas after `npm install` (`medusa-atlas build`); the LSP needs no build.
+- Disable the official `typescript-lsp@claude-plugins-official` plugin: two language servers registered for `.ts` have
+  undefined precedence, so either could answer.
+- A PreToolUse hook adds a short note (once per session per kind) when a Grep or Bash grep/rg/ag looks like a symbol or
+  extension-point lookup; it never blocks the search.
+
 ## Examples
 
 ```bash
