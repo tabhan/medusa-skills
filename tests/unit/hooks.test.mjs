@@ -57,7 +57,7 @@ test('hooks.json wires every event with plugin-root commands', () => {
   assert.equal(j.SessionStart[0].matcher, 'startup|resume|compact|clear');
   assert.deepEqual(j.PostToolUse.map((e) => e.matcher), ['Edit|Write|MultiEdit', 'Bash', 'Skill']);
   assert.ok(j.SessionEnd);
-  assert.deepEqual(j.PreToolUse.map((e) => e.matcher), ['Edit|Write|MultiEdit', 'Bash', 'Write|Edit|MultiEdit', 'Read|Write|Edit|MultiEdit']);
+  assert.deepEqual(j.PreToolUse.map((e) => e.matcher), ['Edit|Write|MultiEdit', 'Bash', 'Write|Edit|MultiEdit', 'Read|Write|Edit|MultiEdit', 'Grep|Bash']);
   for (const e of Object.values(j).flat()) for (const h of e.hooks) {
     assert.match(h.command, /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/\w+\.mjs"$/);
     assert.ok(fs.existsSync(path.join(HOOKS, h.command.match(/hooks\/(\w+\.mjs)/)[1])));
@@ -605,4 +605,34 @@ test('nits: nudge needs a Medusa-specific term', () => {
   for (const t of ['what is the next step', 'please link me the docs', 'next step: customize the custom admin step', 'add a field to the custom link and the hook step']) assert.equal(prompt(sid(), t).out, null, t);
   assert.equal(verdict(prompt(sid(), 'add a medusa module with a data model and a link')), 'context');
   assert.equal(verdict(prompt(sid(), 'write a workflow with a step for each order')), 'context');
+});
+
+// ---------- search hint (PreToolUse Grep|Bash) ----------
+test('search hint: facts, never a decision; once per session per hint type; Bash grep/rg/ag at command start or after ; &&', () => {
+  const grep = (s, pattern, extra = {}, cwd = backend) => ({ session_id: s, cwd, hook_event_name: 'PreToolUse', tool_name: 'Grep', tool_input: { pattern, ...extra } });
+  const s = sid();
+  const first = hook('pretooluse_search_hint', grep(s, 'createProductsWorkflow'));
+  assert.equal(verdict(first), 'context');
+  assert.equal(first.code, 0);
+  assert.match(hso(first).additionalContext, /^\[search\] Symbol questions .* LSP tool .* `medusa-atlas search <term>`/);
+  assert.ok(!/\b(?:use|should|must|never)\b/i.test(hso(first).additionalContext), 'facts, not imperatives');
+  assert.equal(verdict(hook('pretooluse_search_hint', grep(s, 'anotherSymbol'))), 'none', 'symbol hint is once per session');
+  const ext = hook('pretooluse_search_hint', grep(s, 'product.created'));
+  assert.equal(verdict(ext), 'context');
+  assert.match(hso(ext).additionalContext, /hook, event, route, workflow/);
+  assert.equal(verdict(hook('pretooluse_search_hint', grep(s, '/admin/products'))), 'none', 'extension hint is once per session');
+  const s2 = sid();
+  for (const command of ['grep -rn FooService src', 'cd apps/backend && rg "FooService" src/modules', 'ls; ag FooService', '  grep -r -e FooService .']) {
+    assert.equal(verdict(hook('pretooluse_search_hint', bash(`${s2}-${command.length}`, command))), 'context', command);
+  }
+});
+
+test('search hint: silent for plain text, non-code scopes, pipes, non-search commands, and outside a Medusa project', () => {
+  const s = sid();
+  const grep = (pattern, extra = {}, cwd = backend) => ({ session_id: s, cwd, hook_event_name: 'PreToolUse', tool_name: 'Grep', tool_input: { pattern, ...extra } });
+  for (const p of [grep('TODO fix this'), grep('Foo', { glob: '*.md' }), grep('Foo', { type: 'json' }), grep('ab')]) assert.equal(verdict(hook('pretooluse_search_hint', p)), 'none', JSON.stringify(p.tool_input));
+  for (const command of ['ls | grep Foo', 'echo grep Foo', 'git status', 'grep -rn "two words" src', 'grep Foo config.yaml']) assert.equal(verdict(hook('pretooluse_search_hint', bash(s, command))), 'none', command);
+  assert.equal(verdict(hook('pretooluse_search_hint', grep('FooService', {}, tmp))), 'none', 'not a Medusa project');
+  assert.equal(hook('pretooluse_search_hint', 'not json').code, 0);
+  assert.equal(hook('pretooluse_search_hint', { session_id: s, cwd: backend, tool_name: 'Read', tool_input: {} }).raw, '');
 });
