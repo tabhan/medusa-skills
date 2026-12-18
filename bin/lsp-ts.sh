@@ -4,6 +4,7 @@
 # the newest nvm install), keeps the typings cache under <project>/.medusa-ai/lsp/, and exec's the server on stdio.
 # Silent unless nothing can be found: then one line goes to <project>/.medusa-ai/lsp/wrapper.log and it exits 1.
 PROJ="${MEDUSA_PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}"
+case "$PROJ" in *'${'*) PROJ="$PWD" ;; esac # the host left the variable unexpanded
 LSP_DIR="$PROJ/.medusa-ai/lsp"
 MIN_NODE=22
 
@@ -21,11 +22,11 @@ major=0
 case "$major" in ''|*[!0-9]*) major=0 ;; esac
 if [ "$major" -lt "$MIN_NODE" ]; then
   best=""
-  for d in $(ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin 2>/dev/null | sort -V -r); do
+  while IFS= read -r d; do
     m="$(node_major "$d/node")"
     case "$m" in ''|*[!0-9]*) continue ;; esac
     if [ "$m" -ge "$MIN_NODE" ]; then best="$d"; break; fi
-  done
+  done < <(printf '%s\n' "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin | sort -V -r)
   [ -n "$best" ] || fail "no Node >= $MIN_NODE found (current: ${cur:-none} v$major; looked in ${NVM_DIR:-$HOME/.nvm}/versions/node). Run: nvm install $MIN_NODE"
   export PATH="$best:$PATH"
 fi
