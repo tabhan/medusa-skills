@@ -66,3 +66,54 @@ or draft mode cookies must be dropped by closing the context, not by clearing th
 Before adding a purge hook to one feature, grep every feature that uses the same seed. Seeders cache what they loaded
 per worker; purging shared rows without invalidating that cache makes the next feature believe the rows still exist.
 Rely on upsert, or confirm the seed is exclusive to one feature.
+
+## Global derived state (a fourth class)
+
+Signature: an assertion about a status that the platform derives from a global store (cache tag timestamps, a
+revision counter, a "last changed" stamp) fails only in the full run, and the value is wrong rather than absent
+(for example `invalidated` instead of `cached`). Any scenario on any worker that writes data stamping the same tag
+flips it. Locks around every writer are a losing game: each run exposes the next writer.
+
+Preferred fixes, in order:
+
+1. Make the scenario own what it asserts: create its own entity or tag, and assert on that record, not on a status
+   shared with other data.
+2. Assert on the cause the product exposes (the recorded tags and their timestamps), not on an aggregate status.
+3. Put the few features that depend on the global state behind one exclusive lock, and every writer of that state
+   behind the matching shared lock (declared on the seeder, so a scenario cannot forget it).
+
+Locking writers one at a time, discovered by failures, is the last resort.
+
+## Debugging method
+
+Concurrency failures are slow to reproduce, so spend effort on evidence before edits.
+
+1. Reproduce at the smallest scale: rerun the failing feature alone, then with `--workers=1`, then with the full set.
+   Passing alone and failing in the full run is a race, not a logic bug. Classify it with the three or four classes
+   above before touching code.
+2. Prefer data over theory: record what changed and when (a watcher on the shared store, timestamps in the trace,
+   the actual HTTP response) and correlate with the scenario timeline to name the writer. Do not guess the writer.
+3. Capture a trace for a failed run and compare with a passing one (`retain-on-failure-and-retries`, or retries on
+   CI only with `trace: on-first-retry`). Use traces rather than videos or screenshots.
+4. Change one thing per run. A full run is minutes; batch no unrelated edits, and write down which hypothesis each
+   run tests.
+5. Time-box. If two full runs of a lock-based fix still expose a new writer, stop adding locks and switch to the
+   preferred fixes above (own the data, or assert on the cause).
+6. Never mask: no retries, sleeps, `.first()`, skips or widened timeouts to make a race pass. A retry hides a real
+   product bug when the cause is nondeterminism in production code.
+7. Finish with the full parallel run (twice when the fix was a race), not only the debug subset.
+
+Reserved retry strategies are for triage, not for green: if the runner offers isolated retries (a failed test reruns
+alone after the others finish), use them only to classify a failure as parallel-only.
+
+## Sources
+
+- Playwright: Best Practices, Isolation, Parallelism (named locks, serial mode discouraged), Retries, Trace viewer.
+  https://playwright.dev/docs/best-practices, https://playwright.dev/docs/test-parallel,
+  https://playwright.dev/docs/test-retries
+- Fowler, "Eradicating Non-Determinism in Tests": lack of isolation, async behaviour, remote services, time, resource
+  leaks. https://www.martinfowler.com/articles/nonDeterminism.html
+- Google Testing Blog, "Flaky Tests at Google and How We Mitigate Them" (2016) and "Test Flakiness: One of the Main
+  Challenges of Automated Testing" (2020). https://testing.googleblog.com/2020/12/test-flakiness-one-of-main-challenges.html
+- Luo et al., empirical study of flaky tests: async waits, concurrency and test-order dependency are the main
+  categories; most order-dependent cases are fixed by cleaning shared state.

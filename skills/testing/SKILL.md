@@ -35,6 +35,8 @@ the mechanics from the project's own config and apply only the authoring rules.
 | Unit or integration test quality? | Name the guarded production condition; flipping it must turn the test red | rules.md 6 |
 | Passes alone, fails in the full run? | Shared-state race: key-scope, upsert, own-rows purge, simulate, named lock, `@serial` last | parallelism.md |
 | Image variants, revalidation or search not there yet? | Eventual consistency: poll with a named ceiling, never sleep once | parallelism.md |
+| Status derived from a global store (tag stamps, counters) wrong only in the full run? | Own the data or assert on the cause; one exclusive lock; time-box lock hunting | parallelism.md |
+| How to debug a parallel-only failure? | Smallest scale first, evidence of the writer, one change per run, never mask | parallelism.md |
 | How many workers, debug run? | Computed from cpus and ram, overridable; debug forces 1 | parallelism.md |
 | Where do tests run? | e2e mode: own compose project (container set), same data names, ports, URLs as dev; never with another mode | harness.md |
 | Stop or purge? | `down` stops the current mode only; purge only its volumes; dev purge needs confirmation | harness.md |
